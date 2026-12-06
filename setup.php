@@ -108,15 +108,9 @@ try {
    }
   }
  }
+ require_once __DIR__.'/slots.php';
  $slotIns=$db->prepare('INSERT INTO schedules(course_id,kind,day_of_week,start_time,end_time,place,holder_id) VALUES (?,?,?,?,?,?,?)');
- $lecSlots=[['09:00:00','10:30:00'],['11:00:00','12:30:00'],['13:00:00','14:30:00']];
- $secSlots=[['09:00:00','10:00:00'],['10:00:00','11:00:00'],['11:00:00','12:00:00'],['12:00:00','13:00:00']];
- $cnt=[];
- foreach($courses as $c){
-  $cid=(int)$c['id'];$o=$owner[$cid]??[null,null];
-  if(!empty($o[0])){$k=$cnt['d'.$o[0]]??0;$cnt['d'.$o[0]]=$k+1;$sl=$lecSlots[intdiv($k,5)%3];$slotIns->execute([$cid,'lecture',$k%5,$sl[0],$sl[1],'قاعة '.$c['code'],$o[0]]);}
-  if(!empty($o[1])){$k=$cnt['t'.$o[1]]??0;$cnt['t'.$o[1]]=$k+1;$sl=$secSlots[intdiv($k,5)%4];$slotIns->execute([$cid,'section',$k%5,$sl[0],$sl[1],'معمل '.$c['code'],$o[1]]);}
- }
+ foreach(seedSlots($db,$courses,$owner) as $row){$slotIns->execute($row);}
  $byCode=[];foreach($courses as $c)$byCode[$c['code']]=(int)$c['id'];
  $sheet=$db->prepare('INSERT INTO sheets(course_id,title,description,link,file_path,due_date) VALUES (?,?,?,?,?,?)');
  $sheet->execute([$byCode['CS203'],'شيت ١: تحليل شبكة صغيرة','ارسم مخطط الشبكة واحسب عناوين الشبكات الفرعية، وسلّم الحل كملف أو رابط.',null,null,date('Y-m-d',strtotime('+4 days'))]);
