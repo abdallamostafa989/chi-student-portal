@@ -241,22 +241,27 @@ const Demo = (() => {
  let db;try{db=JSON.parse(localStorage.getItem(key))||initial();}catch{db=initial();}
  if(!db||!Array.isArray(db.students)||!Array.isArray(db.courses)||!db.admin)db=initial();
  db.session=null; // every page load starts logged out
+ db.inactive=Array.isArray(db.inactive)?db.inactive:[];
+ db.removed=Array.isArray(db.removed)?db.removed:[];
+ db.removed.forEach(id=>{const i=courses.findIndex(c=>c.id===id);if(i>=0)courses.splice(i,1);});
+ const isOn=id=>!db.inactive.includes(Number(id));
+ const hasGrade=(sid,cid)=>db.grades.some(g=>g.student_id===sid&&g.course_id===cid);
  const save=()=>localStorage.setItem(key,JSON.stringify({...db,session:null}));
  try{save();}catch{} // strip any session left by an older build
- const deptCourses=d=>courses.filter(c=>c.department===d);
+ const deptCourses=d=>courses.filter(c=>c.department===d&&isOn(c.id));
  const publicUser=u=>{const {password,...rest}=u;if(u.role==='student'){rest.year=yearOf(u);rest.programme_years=PROGRAMME[u.department]||0;}return rest;};
  function data(){
   const s=db.session;if(!s)return {user:null};
   const admin=s.role==='admin';
   return {
    user:s,
-   courses:admin?courses:deptCourses(s.department),
+   courses:admin?courses.map(c=>({...c,active:isOn(c.id)})):deptCourses(s.department),
    programmes:PROGRAMME,
-   passed:admin?[]:db.grades.filter(g=>g.student_id===s.id&&g.published&&(Number(g.coursework)+Number(g.final_exam))>=50).map(g=>Number(g.course_id)),
+   passed:admin?[]:db.grades.filter(g=>g.student_id===s.id&&g.published&&(Number(g.coursework)+Number(g.final_exam))>=50&&isOn(g.course_id)).map(g=>Number(g.course_id)),
    students:admin?db.students.map(publicUser):[],
-   registrations:db.registrations.filter(r=>admin||r.student_id===s.id),
-   grades:db.grades.filter(g=>admin||(g.student_id===s.id&&g.published)),
-   sheets:admin?db.sheets:db.sheets.filter(sh=>{const c=courses.find(c=>c.id===sh.course_id);return c&&c.department===s.department;}),
+   registrations:db.registrations.filter(r=>(admin||r.student_id===s.id)&&isOn(r.course_id)),
+   grades:db.grades.filter(g=>(admin||(g.student_id===s.id&&g.published))&&isOn(g.course_id)),
+   sheets:db.sheets.filter(sh=>{const c=courses.find(c=>c.id===sh.course_id);return c&&isOn(c.id)&&(admin||c.department===s.department);}),
    submissions:db.submissions.filter(sb=>admin||sb.student_id===s.id)
   };
  }
@@ -299,6 +304,7 @@ const Demo = (() => {
    const cid=Number(body.course_id),c=courses.find(c=>c.id===cid);
    if(!c)throw Error('مقرر غير موجود');
    if(c.department!==db.session.department)throw Error('هذا المقرر ليس من مقررات شعبتك');
+   if(!isOn(cid))throw Error('هذا المقرر موقوف حالياً ولا يمكن تسجيله');
    const match=r=>r.student_id===sid&&r.course_id===cid;
    if(action==='register'){
     const passed=new Set(db.grades.filter(g=>g.student_id===sid&&g.published&&(Number(g.coursework)+Number(g.final_exam))>=50).map(g=>Number(g.course_id)));
@@ -339,10 +345,45 @@ const Demo = (() => {
    const target=Number(body.student_id),cid=Number(body.course_id);
    if(!db.students.some(s=>s.id===target))throw Error('الطالب غير موجود');
    const cc=courses.find(c=>c.id===cid);if(!cc)throw Error('المقرر غير موجود');
+   if(!isOn(cid))throw Error('هذا المقرر موقوف حالياً');
    const tst=db.students.find(s=>s.id===target);if(tst&&tst.department!==cc.department)throw Error('المقرر ليس من شعبة الطالب');
    const okp=new Set(db.grades.filter(g=>g.student_id===target&&g.published&&(Number(g.coursework)+Number(g.final_exam))>=50).map(g=>Number(g.course_id)));
    const missp=(cc.prereqs||[]).filter(p=>!okp.has(p));if(missp.length)throw Error('الطالب لم ينجح في متطلب المقرر');
    if(!db.registrations.some(r=>r.student_id===target&&r.course_id===cid))db.registrations.push({student_id:target,course_id:cid});
+  }else if(action==='remove_registration'){
+   if(!admin)throw Error('غير مصرح');
+   const target=Number(body.student_id),cid=Number(body.course_id);
+   if(!db.registrations.some(r=>r.student_id===target&&r.course_id===cid))throw Error('الطالب غير مسجل بهذا المقرر');
+   if(hasGrade(target,cid))throw Error('للطالب نتيجة مسجلة في هذا المقرر، لا يمكن إزالة تسجيله');
+   db.registrations=db.registrations.filter(r=>!(r.student_id===target&&r.course_id===cid));
+  }else if(action==='set_course_active'){
+   if(!admin)throw Error('غير مصرح');
+   const cid=Number(body.course_id),c=courses.find(c=>c.id===cid);
+   if(!c)throw Error('المقرر غير موجود');
+   if(body.active){
+    const off=(c.prereqs||[]).map(id=>courses.find(x=>x.id===id)).filter(x=>x&&!isOn(x.id));
+    if(off.length)throw Error('فعّل المتطلب السابق أولاً: '+off.map(x=>x.arabic).join(' و '));
+    db.inactive=db.inactive.filter(id=>id!==cid);
+   }else{
+    const deps=courses.filter(x=>isOn(x.id)&&(x.prereqs||[]).includes(cid));
+    if(deps.length)throw Error('لا يمكن إيقاف المقرر لأن مقررات تعتمد عليه: '+deps.map(x=>x.arabic).join(' و ')+'. أوقفها أو غيّر متطلباتها أولاً');
+    if(isOn(cid))db.inactive.push(cid);
+    db.registrations=db.registrations.filter(r=>r.course_id!==cid||hasGrade(r.student_id,cid));
+   }
+  }else if(action==='delete_course'){
+   if(!admin)throw Error('غير مصرح');
+   const cid=Number(body.course_id),c=courses.find(c=>c.id===cid);
+   if(!c)throw Error('المقرر غير موجود');
+   const deps=courses.filter(x=>(x.prereqs||[]).includes(cid));
+   if(deps.length)throw Error('لا يمكن حذف المقرر لأن مقررات تعتمد عليه: '+deps.map(x=>x.arabic).join(' و '));
+   if(db.grades.some(g=>g.course_id===cid))throw Error('للمقرر نتائج مسجلة. استخدم الإيقاف بدل الحذف حتى لا تضيع النتائج');
+   db.registrations=db.registrations.filter(r=>r.course_id!==cid);
+   const gone=db.sheets.filter(x=>x.course_id===cid).map(x=>x.id);
+   db.sheets=db.sheets.filter(x=>x.course_id!==cid);
+   db.submissions=db.submissions.filter(x=>!gone.includes(x.sheet_id));
+   db.inactive=db.inactive.filter(id=>id!==cid);
+   db.removed.push(cid);
+   courses.splice(courses.indexOf(c),1);
   }else if(action==='save_grade'){
    if(!admin)throw Error('غير مصرح');
    const target=Number(body.student_id),cid=Number(body.course_id),cw=Number(body.coursework),fe=Number(body.final_exam);
