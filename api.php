@@ -17,8 +17,11 @@ function department(mixed $v): string { $d=(string)$v; if(!in_array($d,['cs','mg
 function makeUsername(string $name,string $number): string { return mb_strtoupper(mb_substr(trim($name),0,1,'UTF-8'),'UTF-8').'.'.$number; }
 const PROGRAMME=['cs'=>4,'mgmt'=>4,'eng'=>5];
 const PASS_MARK=50;
+const MAX_ACTIVE_COURSES=5;
 function studentYear(array $u,int $academic): int { $y=$academic-(int)substr((string)($u['student_number']??'0000'),0,4)+1; return max(0,$y); }
 function passedCourses(PDO $db,int $sid): array { $q=$db->prepare('SELECT g.course_id FROM grades g JOIN courses c ON c.id=g.course_id AND c.active=1 WHERE g.student_id=? AND g.published=1 AND g.coursework+g.final_exam>=?');$q->execute([$sid,PASS_MARK]);return array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN)); }
+function activeLoad(PDO $db,int $sid): int { $q=$db->prepare('SELECT COUNT(*) FROM registrations r JOIN courses c ON c.id=r.course_id AND c.active=1 LEFT JOIN grades g ON g.student_id=r.student_id AND g.course_id=r.course_id AND g.published=1 WHERE r.student_id=? AND g.student_id IS NULL');$q->execute([$sid]);return (int)$q->fetchColumn(); }
+function limitMessage(): string { return 'ممنوع التسجيل: وصلت للحد الأقصى '.MAX_ACTIVE_COURSES.' مقررات في نفس الوقت. احذف مقرراً قبل تسجيل غيره'; }
 function missingPrereqs(PDO $db,int $cid,array $passed): array { $q=$db->prepare('SELECT c.id,c.code,c.arabic FROM prerequisites p JOIN courses c ON c.id=p.prereq_id WHERE p.course_id=?');$q->execute([$cid]);return array_values(array_filter($q->fetchAll(),fn($r)=>!in_array((int)$r['id'],$passed,true))); }
 function missingMessage(array $missing): string { return 'ممنوع التسجيل: لازم تنجح في '.implode(' و ',array_map(fn($m)=>$m['arabic'].' ('.$m['code'].')',$missing)).' الأول'; }
 function userRow(PDO $db,int $id): array { $q=$db->prepare('SELECT id,username,student_number,name,email,role,department,fees FROM users WHERE id=?');$q->execute([$id]);$r=$q->fetch();if(!$r)fail('الحساب غير موجود',404);$r['id']=(int)$r['id'];return $r; }
@@ -84,6 +87,7 @@ try {
    if($courseRow['department']!==($me['department']??''))fail('هذا المقرر ليس من مقررات شعبتك',403);
    if($action==='register'){
     if(!(int)$courseRow['active'])fail('هذا المقرر موقوف حالياً ولا يمكن تسجيله',409);
+    if(activeLoad($db,$sid)>=MAX_ACTIVE_COURSES)fail(limitMessage(),409);
     $missing=missingPrereqs($db,$cid,passedCourses($db,$sid));
     if($missing)fail(missingMessage($missing),409);
     $db->prepare('INSERT INTO registrations(student_id,course_id) VALUES (?,?)')->execute([$sid,$cid]);}
@@ -95,6 +99,7 @@ try {
    if($me['fees']!=='active')fail('أكمل دفع المصاريف أولاً',403);
    $link=trim((string)($body['link']??''));$note=trim((string)($body['note']??''));$file=trim((string)($body['file_path']??''));
    if($link!==''&&!filter_var($link,FILTER_VALIDATE_URL))fail('رابط الحل غير صحيح');
+   if($file!==''&&!preg_match('~^uploads/[0-9a-f]{32}\.(pdf|doc|docx|ppt|pptx|zip|png|jpg|jpeg|txt)$~',$file))fail('مسار الملف غير صحيح');
    if(strlen($link)>300||mb_strlen($note)>1000)fail('البيانات أطول من المسموح');
    if($link===''&&$note===''&&$file==='')fail('أضف رابط الحل أو وصفه');
    $q=$db->prepare('SELECT s.id,c.department,s.due_date FROM sheets s JOIN courses c ON c.id=s.course_id WHERE s.id=?');$q->execute([$sheet]);$row=$q->fetch();
@@ -131,6 +136,7 @@ try {
    $q=$db->prepare('SELECT department,active FROM courses WHERE id=?');$q->execute([$cid]);$cr=$q->fetch();if(!$cr)fail('المقرر غير موجود',404);
    $q=$db->prepare('SELECT department FROM users WHERE id=?');$q->execute([$student]);if($q->fetchColumn()!==$cr['department'])fail('المقرر ليس من شعبة الطالب',409);
    if(!(int)$cr['active'])fail('هذا المقرر موقوف حالياً',409);
+   if(activeLoad($db,$student)>=MAX_ACTIVE_COURSES)fail('الطالب مسجل بالفعل في '.MAX_ACTIVE_COURSES.' مقررات، وهذا هو الحد الأقصى',409);
    $missing=missingPrereqs($db,$cid,passedCourses($db,$student));if($missing)fail('الطالب لم ينجح في متطلب المقرر: '.implode(' و ',array_map(fn($m)=>$m['arabic'],$missing)),409);
    $db->prepare('INSERT IGNORE INTO registrations(student_id,course_id) VALUES (?,?)')->execute([$student,$cid]);
   } elseif ($action==='remove_registration') {
@@ -166,6 +172,7 @@ try {
    if(mb_strlen($title)<3||mb_strlen($title)>120)fail('عنوان الشيت من ٣ إلى ١٢٠ حرفاً');
    if(mb_strlen($desc)>1000)fail('الوصف أطول من المسموح');
    if($link!==''&&!filter_var($link,FILTER_VALIDATE_URL))fail('رابط المرفق غير صحيح');
+   if($file!==''&&!preg_match('~^uploads/[0-9a-f]{32}\.(pdf|doc|docx|ppt|pptx|zip|png|jpg|jpeg|txt)$~',$file))fail('مسار الملف غير صحيح');
    if(strlen($link)>300)fail('الرابط أطول من المسموح');
    $d=DateTime::createFromFormat('Y-m-d',$due);if(!$d||$d->format('Y-m-d')!==$due)fail('تاريخ التسليم غير صحيح');
    $q=$db->prepare('SELECT id FROM courses WHERE id=?');$q->execute([$cid]);if(!$q->fetch())fail('المقرر غير موجود',404);
@@ -212,7 +219,7 @@ try {
  }
  foreach($sheets as &$sh){$sh['id']=(int)$sh['id'];$sh['course_id']=(int)$sh['course_id'];}unset($sh);
  foreach($subs as &$sb){$sb['id']=(int)$sb['id'];$sb['sheet_id']=(int)$sb['sheet_id'];$sb['student_id']=(int)$sb['student_id'];}unset($sb);
- out(['user'=>$user,'csrf'=>$_SESSION['csrf'],'programmes'=>PROGRAMME,'passed'=>$passedIds,'courses'=>$courses,'students'=>$students,'registrations'=>$regRows,'grades'=>$gs,'sheets'=>$sheets,'submissions'=>$subs]);
+ out(['user'=>$user,'csrf'=>$_SESSION['csrf'],'programmes'=>PROGRAMME,'max_courses'=>MAX_ACTIVE_COURSES,'passed'=>$passedIds,'courses'=>$courses,'students'=>$students,'registrations'=>$regRows,'grades'=>$gs,'sheets'=>$sheets,'submissions'=>$subs]);
 } catch (PDOException $e) {
  if(isset($db)&&$db->inTransaction())$db->rollBack();
  if($e->getCode()==='23000')fail('الرقم أو البريد أو التسجيل موجود بالفعل',409);
