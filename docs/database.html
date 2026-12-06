@@ -1,0 +1,15 @@
+<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CHI Portal database</title>
+<style>body{font-family:Arial,sans-serif;max-width:860px;margin:32px auto;padding:0 16px;color:#142c40;line-height:1.5}table{border-collapse:collapse;width:100%;margin:8px 0 24px}td,th{border:1px solid #dfe7ed;padding:8px;text-align:left;vertical-align:top}th{background:#eef4f8}code{background:#f3f6f9;padding:1px 4px}</style></head><body>
+<h1>Database notes</h1><p>MySQL or MariaDB, InnoDB, utf8mb4. Created by <code>database.sql</code> through <code>setup.php</code>.</p>
+<table><tr><th>Table</th><th>Holds</th><th>Key rules</th></tr>
+<tr><td>users</td><td>Admin and students. Student number, username, email, password hash, department, fees status.</td><td>username, student number and email are unique. fees is unpaid, paid or active.</td></tr>
+<tr><td>courses</td><td>65 courses: code, English and Arabic name, department, year, active flag.</td><td>active = 0 hides a course from registration and the curriculum map.</td></tr>
+<tr><td>prerequisites</td><td>Pairs (course, prerequisite course).</td><td>A prerequisite cannot be deleted while another course uses it.</td></tr>
+<tr><td>registrations</td><td>Which student holds which course.</td><td>Primary key (student, course). Removed with the student or the course.</td></tr>
+<tr><td>grades</td><td>Coursework (0 to 30), final exam (0 to 70), published flag.</td><td>Passed when published and the total is 50 or more. A course with grades cannot be deleted.</td></tr>
+<tr><td>sheets</td><td>Assignments per course with a due date.</td><td>Removed with the course.</td></tr>
+<tr><td>submissions</td><td>One submission per student per sheet.</td><td>Unique (sheet, student).</td></tr>
+<tr><td>login_attempts</td><td>Failed sign-ins per hashed address.</td><td>Used to slow repeated guessing.</td></tr></table>
+<h2>Relations</h2><p>users 1..n registrations n..1 courses. users 1..n grades n..1 courses. courses 1..n prerequisites (twice: course and prerequisite). courses 1..n sheets 1..n submissions n..1 users.</p>
+<h2>Student year</h2><p>Not stored. It is the academic year minus the first four digits of the student number, plus one. The academic year comes from <code>config.php</code>.</p>
+</body></html>
