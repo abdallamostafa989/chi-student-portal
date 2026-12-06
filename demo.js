@@ -52,6 +52,7 @@ const Demo = (() => {
   };
  }
  let db;try{db=JSON.parse(localStorage.getItem(key))||initial();}catch{db=initial();}
+ if(!db||!Array.isArray(db.students)||!Array.isArray(db.courses)||!db.admin)db=initial();
  db.session=null; // every page load starts logged out
  const save=()=>localStorage.setItem(key,JSON.stringify({...db,session:null}));
  try{save();}catch{} // strip any session left by an older build
