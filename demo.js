@@ -311,6 +311,8 @@ const Demo = (() => {
     const missing=(c.prereqs||[]).filter(id=>!passed.has(Number(id))).map(id=>courses.find(x=>x.id===id)).filter(Boolean);
     if(missing.length)throw Error('ممنوع التسجيل: لازم تنجح في '+missing.map(x=>x.arabic+' ('+x.code+')').join(' و ')+' الأول');
     if(db.registrations.some(match))throw Error('المقرر مسجل بالفعل');
+    const current=db.registrations.filter(r=>r.student_id===sid&&!db.grades.some(g=>g.student_id===sid&&g.course_id===r.course_id&&g.published)).length;
+    if(current>=5)throw Error('ممنوع التسجيل: وصلت للحد الأقصى ٥ مقررات في نفس الوقت. احذف مقرراً قبل تسجيل غيره');
     db.registrations.push({student_id:sid,course_id:cid});
    }
    else{if(db.grades.some(g=>g.student_id===sid&&g.course_id===cid&&g.published))throw Error('لا يمكن حذف مقرر له نتيجة منشورة');db.registrations=db.registrations.filter(r=>!match(r));}
