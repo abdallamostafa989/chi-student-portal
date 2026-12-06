@@ -15,6 +15,12 @@ function needRole(string $role): void { if (($_SESSION['user']['role']??'')!==$r
 function integer(mixed $v): int { if (filter_var($v,FILTER_VALIDATE_INT)===false || (int)$v<1) fail('معرّف غير صالح'); return (int)$v; }
 function department(mixed $v): string { $d=(string)$v; if(!in_array($d,['cs','mgmt','eng'],true)) fail('اختر الشعبة'); return $d; }
 function makeUsername(string $name,string $number): string { return mb_strtoupper(mb_substr(trim($name),0,1,'UTF-8'),'UTF-8').'.'.$number; }
+const PROGRAMME=['cs'=>4,'mgmt'=>4,'eng'=>5];
+const PASS_MARK=50;
+function studentYear(array $u,int $academic): int { $y=$academic-(int)substr((string)($u['student_number']??'0000'),0,4)+1; return max(0,$y); }
+function passedCourses(PDO $db,int $sid): array { $q=$db->prepare('SELECT g.course_id FROM grades g JOIN courses c ON c.id=g.course_id AND c.active=1 WHERE g.student_id=? AND g.published=1 AND g.coursework+g.final_exam>=?');$q->execute([$sid,PASS_MARK]);return array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN)); }
+function missingPrereqs(PDO $db,int $cid,array $passed): array { $q=$db->prepare('SELECT c.id,c.code,c.arabic FROM prerequisites p JOIN courses c ON c.id=p.prereq_id WHERE p.course_id=?');$q->execute([$cid]);return array_values(array_filter($q->fetchAll(),fn($r)=>!in_array((int)$r['id'],$passed,true))); }
+function missingMessage(array $missing): string { return 'ممنوع التسجيل: لازم تنجح في '.implode(' و ',array_map(fn($m)=>$m['arabic'].' ('.$m['code'].')',$missing)).' الأول'; }
 function userRow(PDO $db,int $id): array { $q=$db->prepare('SELECT id,username,student_number,name,email,role,department,fees FROM users WHERE id=?');$q->execute([$id]);$r=$q->fetch();if(!$r)fail('الحساب غير موجود',404);$r['id']=(int)$r['id'];return $r; }
 try {
  $cfg=require __DIR__.'/config.php';
@@ -46,8 +52,8 @@ try {
   if(mb_strlen($name)<3||mb_strlen($name)>100)fail('اكتب الاسم بالكامل');
   if(!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>150)fail('البريد الإلكتروني غير صحيح');
   $db->beginTransaction();
-  $q=$db->query("SELECT MAX(student_number) FROM users WHERE role='student'");$last=(string)$q->fetchColumn();
-  $next=$last!==''?(string)((int)$last+1):'2024030001';
+  $prefix=(string)(int)$cfg['academic_year'];$q=$db->prepare("SELECT MAX(student_number) FROM users WHERE role='student' AND student_number LIKE ?");$q->execute([$prefix.'%']);$last=(string)$q->fetchColumn();
+  $next=$last!==''?(string)((int)$last+1):$prefix.'030001';
   if(strlen($next)!==10)fail('تعذّر إصدار رقم جامعي',409);
   $username=makeUsername($name,$next);
   try {
@@ -73,10 +79,14 @@ try {
    $db->beginTransaction();
    // Serialize a student's registration and grade operations on one owner row.
    $q=$db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$q->execute([$sid]);
-   $q=$db->prepare('SELECT department FROM courses WHERE id=?');$q->execute([$cid]);$courseDept=$q->fetchColumn();
-   if(!$courseDept)fail('المقرر غير موجود',404);
-   if($courseDept!==($me['department']??''))fail('هذا المقرر ليس من مقررات شعبتك',403);
-   if($action==='register'){$db->prepare('INSERT INTO registrations(student_id,course_id) VALUES (?,?)')->execute([$sid,$cid]);}
+   $q=$db->prepare('SELECT department,active FROM courses WHERE id=?');$q->execute([$cid]);$courseRow=$q->fetch();
+   if(!$courseRow)fail('المقرر غير موجود',404);
+   if($courseRow['department']!==($me['department']??''))fail('هذا المقرر ليس من مقررات شعبتك',403);
+   if($action==='register'){
+    if(!(int)$courseRow['active'])fail('هذا المقرر موقوف حالياً ولا يمكن تسجيله',409);
+    $missing=missingPrereqs($db,$cid,passedCourses($db,$sid));
+    if($missing)fail(missingMessage($missing),409);
+    $db->prepare('INSERT INTO registrations(student_id,course_id) VALUES (?,?)')->execute([$sid,$cid]);}
    else{$q=$db->prepare('SELECT published FROM grades WHERE student_id=? AND course_id=?');$q->execute([$sid,$cid]);if((int)$q->fetchColumn()===1)fail('لا يمكن حذف مقرر له نتيجة منشورة',409);$db->prepare('DELETE FROM registrations WHERE student_id=? AND course_id=?')->execute([$sid,$cid]);}
    $db->commit();
   } elseif ($action==='submit_sheet') {
@@ -118,8 +128,38 @@ try {
   } elseif ($action==='assign_course') {
    needRole('admin');$student=integer($body['student_id']??null);$cid=integer($body['course_id']??null);
    $q=$db->prepare("SELECT role FROM users WHERE id=?");$q->execute([$student]);if($q->fetchColumn()!=='student')fail('الطالب غير موجود',404);
-   $q=$db->prepare('SELECT id FROM courses WHERE id=?');$q->execute([$cid]);if(!$q->fetch())fail('المقرر غير موجود',404);
+   $q=$db->prepare('SELECT department,active FROM courses WHERE id=?');$q->execute([$cid]);$cr=$q->fetch();if(!$cr)fail('المقرر غير موجود',404);
+   $q=$db->prepare('SELECT department FROM users WHERE id=?');$q->execute([$student]);if($q->fetchColumn()!==$cr['department'])fail('المقرر ليس من شعبة الطالب',409);
+   if(!(int)$cr['active'])fail('هذا المقرر موقوف حالياً',409);
+   $missing=missingPrereqs($db,$cid,passedCourses($db,$student));if($missing)fail('الطالب لم ينجح في متطلب المقرر: '.implode(' و ',array_map(fn($m)=>$m['arabic'],$missing)),409);
    $db->prepare('INSERT IGNORE INTO registrations(student_id,course_id) VALUES (?,?)')->execute([$student,$cid]);
+  } elseif ($action==='remove_registration') {
+   needRole('admin');$student=integer($body['student_id']??null);$cid=integer($body['course_id']??null);
+   $db->beginTransaction();$q=$db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$q->execute([$student]);
+   $q=$db->prepare('SELECT 1 FROM registrations WHERE student_id=? AND course_id=?');$q->execute([$student,$cid]);if(!$q->fetch())fail('الطالب غير مسجل بهذا المقرر',404);
+   $q=$db->prepare('SELECT 1 FROM grades WHERE student_id=? AND course_id=?');$q->execute([$student,$cid]);if($q->fetch())fail('للطالب نتيجة مسجلة في هذا المقرر، لا يمكن إزالة تسجيله',409);
+   $db->prepare('DELETE FROM registrations WHERE student_id=? AND course_id=?')->execute([$student,$cid]);$db->commit();
+  } elseif ($action==='set_course_active') {
+   needRole('admin');$cid=integer($body['course_id']??null);$on=($body['active']??false)===true;
+   $db->beginTransaction();$q=$db->prepare('SELECT id,active FROM courses WHERE id=? FOR UPDATE');$q->execute([$cid]);if(!$q->fetch())fail('المقرر غير موجود',404);
+   if($on){
+    $q=$db->prepare('SELECT c.arabic FROM prerequisites p JOIN courses c ON c.id=p.prereq_id WHERE p.course_id=? AND c.active=0');$q->execute([$cid]);$off=$q->fetchAll(PDO::FETCH_COLUMN);
+    if($off)fail('فعّل المتطلب السابق أولاً: '.implode(' و ',$off),409);
+    $db->prepare('UPDATE courses SET active=1 WHERE id=?')->execute([$cid]);
+   }else{
+    $q=$db->prepare('SELECT c.arabic FROM prerequisites p JOIN courses c ON c.id=p.course_id WHERE p.prereq_id=? AND c.active=1');$q->execute([$cid]);$deps=$q->fetchAll(PDO::FETCH_COLUMN);
+    if($deps)fail('لا يمكن إيقاف المقرر لأن مقررات تعتمد عليه: '.implode(' و ',$deps).'. أوقفها أو غيّر متطلباتها أولاً',409);
+    $db->prepare('UPDATE courses SET active=0 WHERE id=?')->execute([$cid]);
+    $db->prepare('DELETE r FROM registrations r WHERE r.course_id=? AND NOT EXISTS (SELECT 1 FROM grades g WHERE g.student_id=r.student_id AND g.course_id=r.course_id)')->execute([$cid]);
+   }
+   $db->commit();
+  } elseif ($action==='delete_course') {
+   needRole('admin');$cid=integer($body['course_id']??null);
+   $db->beginTransaction();$q=$db->prepare('SELECT id FROM courses WHERE id=? FOR UPDATE');$q->execute([$cid]);if(!$q->fetch())fail('المقرر غير موجود',404);
+   $q=$db->prepare('SELECT c.arabic FROM prerequisites p JOIN courses c ON c.id=p.course_id WHERE p.prereq_id=?');$q->execute([$cid]);$deps=$q->fetchAll(PDO::FETCH_COLUMN);
+   if($deps)fail('لا يمكن حذف المقرر لأن مقررات تعتمد عليه: '.implode(' و ',$deps),409);
+   $q=$db->prepare('SELECT 1 FROM grades WHERE course_id=? LIMIT 1');$q->execute([$cid]);if($q->fetch())fail('للمقرر نتائج مسجلة. استخدم الإيقاف بدل الحذف حتى لا تضيع النتائج',409);
+   $db->prepare('DELETE FROM courses WHERE id=?')->execute([$cid]);$db->commit();
   } elseif ($action==='create_sheet') {
    needRole('admin');$cid=integer($body['course_id']??null);
    $title=trim((string)($body['title']??''));$desc=trim((string)($body['description']??''));$link=trim((string)($body['link']??''));$due=trim((string)($body['due_date']??''));$file=trim((string)($body['file_path']??''));
@@ -149,26 +189,30 @@ try {
  $id=(int)$user['id'];
  $user=userRow($db,$id);$_SESSION['user']=$user;
  $admin=$user['role']==='admin';
+ $academic=(int)$cfg['academic_year'];
  if($admin){$courses=$db->query('SELECT * FROM courses ORDER BY department,id')->fetchAll();}
- else{$q=$db->prepare('SELECT * FROM courses WHERE department=? ORDER BY id');$q->execute([$user['department']]);$courses=$q->fetchAll();}
- foreach($courses as &$c){$c['id']=(int)$c['id'];$c['hours']=(int)$c['hours'];}unset($c);
- $regs=$db->prepare('SELECT student_id,course_id FROM registrations'.($admin?'':' WHERE student_id=?'));$regs->execute($admin?[]:[$id]);$regRows=$regs->fetchAll();
+ else{$q=$db->prepare('SELECT * FROM courses WHERE department=? AND active=1 ORDER BY id');$q->execute([$user['department']]);$courses=$q->fetchAll();}
+ $preMap=[];foreach($db->query('SELECT course_id,prereq_id FROM prerequisites ORDER BY prereq_id') as $pr)$preMap[(int)$pr['course_id']][]=(int)$pr['prereq_id'];
+ foreach($courses as &$c){$c['id']=(int)$c['id'];$c['hours']=(int)$c['hours'];$c['year']=(int)$c['year'];$c['active']=(bool)$c['active'];$c['prereqs']=$preMap[$c['id']]??[];}unset($c);
+ if(!$admin){$user['year']=studentYear($user,$academic);$user['programme_years']=PROGRAMME[$user['department']]??0;}
+ $passedIds=$admin?[]:passedCourses($db,$id);
+ $regs=$db->prepare('SELECT r.student_id,r.course_id FROM registrations r JOIN courses c ON c.id=r.course_id AND c.active=1'.($admin?'':' WHERE r.student_id=?'));$regs->execute($admin?[]:[$id]);$regRows=$regs->fetchAll();
  foreach($regRows as &$r){$r['student_id']=(int)$r['student_id'];$r['course_id']=(int)$r['course_id'];}unset($r);
- $grades=$db->prepare('SELECT student_id,course_id,coursework,final_exam,published FROM grades'.($admin?'':' WHERE student_id=? AND published=1'));$grades->execute($admin?[]:[$id]);$gs=$grades->fetchAll();
+ $grades=$db->prepare('SELECT g.student_id,g.course_id,g.coursework,g.final_exam,g.published FROM grades g JOIN courses c ON c.id=g.course_id AND c.active=1'.($admin?'':' WHERE g.student_id=? AND g.published=1'));$grades->execute($admin?[]:[$id]);$gs=$grades->fetchAll();
  foreach($gs as &$g){$g['published']=(bool)$g['published'];$g['student_id']=(int)$g['student_id'];$g['course_id']=(int)$g['course_id'];}unset($g);
  $students=$admin?$db->query("SELECT id,username,student_number,name,email,department,fees FROM users WHERE role='student' ORDER BY student_number")->fetchAll():[];
- foreach($students as &$s){$s['id']=(int)$s['id'];}unset($s);
+ foreach($students as &$s){$s['id']=(int)$s['id'];$s['year']=studentYear($s,$academic);$s['programme_years']=PROGRAMME[$s['department']]??0;}unset($s);
  if($admin){
-  $sheets=$db->query('SELECT id,course_id,title,description,link,file_path,due_date FROM sheets ORDER BY due_date,id')->fetchAll();
+  $sheets=$db->query('SELECT s.id,s.course_id,s.title,s.description,s.link,s.file_path,s.due_date FROM sheets s JOIN courses c ON c.id=s.course_id WHERE c.active=1 ORDER BY s.due_date,s.id')->fetchAll();
   $subs=$db->query('SELECT id,sheet_id,student_id,link,note,file_path,submitted_at FROM submissions ORDER BY submitted_at DESC')->fetchAll();
  }else{
-  $shq=$db->prepare('SELECT s.id,s.course_id,s.title,s.description,s.link,s.file_path,s.due_date FROM sheets s JOIN courses c ON c.id=s.course_id WHERE c.department=? ORDER BY s.due_date,s.id');
+  $shq=$db->prepare('SELECT s.id,s.course_id,s.title,s.description,s.link,s.file_path,s.due_date FROM sheets s JOIN courses c ON c.id=s.course_id WHERE c.department=? AND c.active=1 ORDER BY s.due_date,s.id');
   $shq->execute([$user['department']]);$sheets=$shq->fetchAll();
   $sbq=$db->prepare('SELECT id,sheet_id,student_id,link,note,file_path,submitted_at FROM submissions WHERE student_id=?');$sbq->execute([$id]);$subs=$sbq->fetchAll();
  }
  foreach($sheets as &$sh){$sh['id']=(int)$sh['id'];$sh['course_id']=(int)$sh['course_id'];}unset($sh);
  foreach($subs as &$sb){$sb['id']=(int)$sb['id'];$sb['sheet_id']=(int)$sb['sheet_id'];$sb['student_id']=(int)$sb['student_id'];}unset($sb);
- out(['user'=>$user,'csrf'=>$_SESSION['csrf'],'courses'=>$courses,'students'=>$students,'registrations'=>$regRows,'grades'=>$gs,'sheets'=>$sheets,'submissions'=>$subs]);
+ out(['user'=>$user,'csrf'=>$_SESSION['csrf'],'programmes'=>PROGRAMME,'passed'=>$passedIds,'courses'=>$courses,'students'=>$students,'registrations'=>$regRows,'grades'=>$gs,'sheets'=>$sheets,'submissions'=>$subs]);
 } catch (PDOException $e) {
  if(isset($db)&&$db->inTransaction())$db->rollBack();
  if($e->getCode()==='23000')fail('الرقم أو البريد أو التسجيل موجود بالفعل',409);
