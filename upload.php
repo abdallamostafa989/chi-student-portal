@@ -20,11 +20,21 @@ if(empty($_FILES['file'])||!is_array($_FILES['file']))fail('لم يتم اختي
 $file=$_FILES['file'];
 if(($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)fail('تعذّر رفع الملف');
 if((int)$file['size']>5*1024*1024)fail('حجم الملف أكبر من ٥ ميجابايت');
-$allowed=['pdf','doc','docx','ppt','pptx','zip','png','jpg','jpeg','txt'];
+$allowed=['pdf'=>['application/pdf'],'doc'=>['application/msword','application/octet-stream'],'docx'=>['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/zip','application/octet-stream'],'ppt'=>['application/vnd.ms-powerpoint','application/octet-stream'],'pptx'=>['application/vnd.openxmlformats-officedocument.presentationml.presentation','application/zip','application/octet-stream'],'zip'=>['application/zip','application/x-zip-compressed'],'png'=>['image/png'],'jpg'=>['image/jpeg'],'jpeg'=>['image/jpeg'],'txt'=>['text/plain']];
 $ext=strtolower(pathinfo((string)$file['name'],PATHINFO_EXTENSION));
-if(!in_array($ext,$allowed,true))fail('نوع الملف غير مسموح');
+if(!isset($allowed[$ext]))fail('نوع الملف غير مسموح');
+if($ext==='pdf'){
+    $head=(string)file_get_contents($file['tmp_name'],false,null,0,1024);
+    if(strpos($head,'%PDF-')===false)fail('الملف ليس PDF صالحاً');
+}
+if(function_exists('finfo_open')){
+    $info=finfo_open(FILEINFO_MIME_TYPE);
+    $mime=$info?(string)finfo_file($info,$file['tmp_name']):'';
+    if($mime!==''&&!in_array($mime,$allowed[$ext],true))fail('محتوى الملف لا يطابق امتداده');
+}
 $dir=__DIR__.'/uploads';
 if(!is_dir($dir)&&!mkdir($dir,0755,true))fail('تعذّر تجهيز مجلد الرفع',500);
+if(!is_file($dir.'/.htaccess'))@file_put_contents($dir.'/.htaccess',"php_flag engine off\nRemoveHandler .php .phtml\nOptions -ExecCGI -Indexes\n");
 $stored=bin2hex(random_bytes(16)).'.'.$ext;
 if(!move_uploaded_file($file['tmp_name'],$dir.'/'.$stored))fail('تعذّر حفظ الملف',500);
 out(['path'=>'uploads/'.$stored,'name'=>mb_substr(basename((string)$file['name']),0,120)]);
