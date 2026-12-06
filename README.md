@@ -24,9 +24,9 @@ All people, marks and passwords in the package are sample data created by the in
 
 1. Install XAMPP with PHP 8.1 or newer and MariaDB/MySQL. Start Apache and MySQL.
 2. Copy this folder to `htdocs/chi-portal`.
-3. Open `http://localhost/chi-portal/setup.php`, choose an admin password (8 characters or more) and press the install button. It creates the database, the 65 courses and their prerequisites, the admin account and 130 sample students with grades.
+3. Open `http://localhost/chi-portal/setup.php`, choose a password for the doctor account and another for the TA account (8 characters or more each, and they must differ), then press the install button. It creates the database, the 65 courses and their prerequisites, both admin accounts and 130 sample students with grades.
 4. Delete `setup.php` from the folder.
-5. Open `http://localhost/chi-portal/`. Sign in as `admin` with the password you chose.
+5. Open `http://localhost/chi-portal/`. Sign in as `admin.d` (doctor) or `admin.m` (TA) with the password you chose for that account.
 
 If your MySQL root has a password, set it before step 3 (see Configuration).
 
@@ -57,7 +57,23 @@ Apache needs those variables in its own environment (`SetEnv` in the site config
 
 ## Sample accounts
 
-After install, students are created from `seed.json`. The username is the first letter of the name, a dot, then the student number (for example `R.2026030001`). The password is the student number. Admin username is `admin`. The full list is in `roster.csv` and `roster.pdf` (regenerate with `tools/`).
+After install, students are created from `seed.json`. The username is the first letter of the name, a dot, then the student number (for example `R.2026030001`). The password is the student number. The full list is in `roster.csv` and `roster.pdf` (regenerate with `tools/`).
+
+Two admin accounts exist after install, and each has its own password set at install time:
+
+| Account | Role | What it can do |
+| --- | --- | --- |
+| `admin.d` | Doctor (الدكتور) | Everything: students, sheets, course books, grades, fees, adding and deleting courses, and the admin accounts page (add, edit, disable TAs, reset their passwords) |
+| `admin.m` | TA (المعيد) | Student records (add, edit, assign courses, reset passwords), sheets, course books, grades, adding courses. No access to admin accounts, fees, deleting students or deleting or deactivating courses |
+
+The role is shown in the header as الدكتور or المعيد. The split is enforced in `api.php` on every request, not only by hiding buttons.
+
+## Files and uploads
+
+- Every attachment is a PDF file upload; there is no link or URL field anywhere in the package. A student submits a sheet by uploading a PDF. A sheet attachment is a PDF. A course book is a PDF.
+- `upload.php` accepts PDF only, checks the `%PDF-` header and the detected MIME type, and writes `uploads/.htaccess` so nothing in that folder can execute.
+- Each sheet and each course book stores the id of the admin who uploaded it, and the page shows that admin's name with the role label and the upload time.
+- An admin can add a course (code, English and Arabic name, hours, department, year, optional prerequisites) and attach a book PDF to any course from the same page.
 
 ## Security
 
@@ -66,6 +82,8 @@ Passwords are stored with `password_hash`. Every query uses PDO prepared stateme
 ## Tests
 
 `tools/e2e_test.py` runs against a freshly installed server: admin sign-in, student sign-in, registration blocked without a prerequisite, a failing grade that keeps it blocked, a passing grade that opens it, sheet submission, CSRF and role checks, and the course controls.
+
+`tools/e2e_roles.py` covers the two admin roles and the upload rules: doctor and TA sign-in, every TA refusal, TA work that is allowed, PDF-only uploads, the uploader name and role on sheets and books, adding a course, and a disabled TA being unable to sign in.
 
 ```
 php -S 127.0.0.1:8088 -t .
@@ -78,4 +96,12 @@ Copy the folder, set the five database variables and the academic year, run `set
 
 ## Files
 
-`api.php` the API · `upload.php` file uploads · `setup.php` installer · `config.php` settings · `database.sql` schema and courses · `seed.json` sample students · `index.html`, `app.js`, `style.css` the interface · `demo.js` preview-only data layer · `docs/database.html` database notes · `tools/` generators and tests.
+`api.php` the API · `upload.php` file uploads · `setup.php` installer · `config.php` settings · `database.sql` schema and courses · `seed.json` sample students · `index.html`, `app.js`, `style.css` the interface · `docs/database.html` database notes · `tools/` generators and tests.
+
+## Doctors, TAs and the weekly timetable
+
+- Each department has three doctor accounts. Every course has one owning doctor and one TA.
+- A doctor manages only his own courses and sees only the students registered in them. A TA has the same student scope, limited to the courses he is attached to.
+- The `schedules` table holds each course's lecture (held by the doctor) and section (held by the TA): day of week, start and end time, place and holder.
+- `slots.php` builds the weekly timetable: Sunday to Thursday, 09:00-17:00, a two-hour lecture and a one-hour section for every course, never on the same day, with no clash for any student or any holder. `setup.php` calls it on a fresh install.
+- Every write is checked on the server: posting a sheet, a book, a grade or a schedule for a course outside the signed-in staff member's own courses returns 403, and only a doctor can add a lecture.
