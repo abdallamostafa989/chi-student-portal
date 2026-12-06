@@ -15,6 +15,7 @@ All people, marks and passwords in the package are sample data created by the in
 - Three programmes: Computer Science (4 years), Business Administration (4 years), Engineering (5 years, graduation project in the final year).
 - A student's year is worked out from the first four digits of the student number against the academic year (set in `config.php`). Intake 2026 is year 1, 2025 is year 2, and so on.
 - Prerequisites. A course cannot be registered until its prerequisite is passed (50 of 100 on a published grade). The page names the course that is missing.
+- Course limit. A student can hold at most 5 current courses at a time (courses without a published grade). The server refuses the sixth with a clear message and the register button is disabled in the page. An admin assigning a course is held to the same limit.
 - Curriculum map page per student.
 - Admin: add and delete students, confirm fees, reset passwords, manage courses (deactivate, reactivate, delete), assign or remove a course for one student, enter and publish grades, create sheets and read submissions.
 - A course that other courses depend on cannot be deactivated or deleted. A course with recorded grades cannot be deleted (deactivate it instead). A registration that has a grade cannot be removed.
