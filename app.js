@@ -23,10 +23,16 @@ async function uploadFile(kind,file){
 }
 function login(){
  const demo=mode==='demo';
- const tabs=`<div class="tabs"><button class="${authTab==='login'?'active':''}" data-auth="login">تسجيل الدخول</button><button class="${authTab==='signup'?'active':''}" data-auth="signup">حساب جديد</button></div>`;
- const loginPanel=`<form class="form" id="login-form"><label>اسم المستخدم أو الرقم الجامعي<input name="identity" required autocomplete="username" placeholder="A.2024030001" dir="ltr"></label><label>كلمة المرور<input name="password" type="password" required autocomplete="current-password" minlength="6"></label><p class="error" id="login-error" role="alert"></p><button class="btn" type="submit">تسجيل الدخول ←</button></form>${demo?'<div class="form two"><button class="btn secondary" type="button" data-action="fill-admin">بيانات الأدمن</button><button class="btn secondary" type="button" data-action="fill-student">بيانات طالب</button></div>':''}`;
- const signupPanel=`<form class="form" id="signup-form"><label>الاسم بالكامل<input name="name" required minlength="3" maxlength="100" placeholder="Ahmed Hassan" dir="ltr"></label><label>البريد الإلكتروني<input name="email" type="email" required maxlength="150" placeholder="you@example.test" dir="ltr"></label><label>الشعبة<select name="department">${['cs','mgmt','eng'].map(d=>`<option value="${d}">${esc(deptName(d))}</option>`).join('')}</select></label><p class="muted">هيتولد لك رقم جامعي واسم مستخدم، والباسورد الأولي هو رقمك الجامعي. الحساب يفضل موقوف لحد ما الإدارة تأكد دفع المصاريف.</p><p class="error" id="signup-error" role="alert"></p><div id="signup-done"></div><button class="btn" type="submit">إنشاء الحساب +</button></form>`;
- app.innerHTML=`<main class="login"><section class="login-story"><img src="emblem.png" alt="شعار معهد القاهرة العالي"><span class="eyebrow" style="color:#d6bd88">CAIRO HIGHER INSTITUTE</span><h1>رحلتك الدراسية،<br>في مكان واحد.</h1><p>بوابة طلاب المعهد: سجّل مقررات شعبتك، تابع الشيتات، افتح مراجعك وشوف نتائجك.</p><p style="font-size:12px">معهد القاهرة العالي للهندسة وعلوم الحاسب والإدارة<br>التجمع الأول، القاهرة الجديدة</p></section><section class="login-form"><span class="eyebrow">STUDENT PORTAL / بوابة الطالب</span><h2>أهلاً بعودتك</h2>${demo?`<div class="callout">عرض تجريبي على هذا المتصفح فقط. لا توجد حسابات أو درجات حقيقية.<br>الأدمن: <b dir="ltr">admin / admin123</b><br>طالب: <b dir="ltr">A.2024030001 / 2024030001</b></div>`:''}${tabs}${authTab==='login'?loginPanel:signupPanel}<p class="mode-note">مشروع Software Engineering. اسم المعهد وشعاره مستخدمان للعرض الدراسي، ولا يعني ذلك اعتماد المنصة من المعهد.</p></section></main>`;
+ const signup=authTab==='signup';
+ const loginPanel=`<form class="form" id="login-form">
+   <label>اسم المستخدم أو الرقم الجامعي<input name="identity" required autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="A.2024030001" dir="ltr"></label>
+   <label>كلمة المرور<input name="password" type="password" required autocomplete="current-password" minlength="6"></label>
+   <p class="error" id="login-error" role="alert"></p>
+   <button class="btn" type="submit">تسجيل الدخول ←</button>
+   <p class="alt">معندكش حساب؟ <button type="button" class="link" data-auth="signup">إنشاء حساب جديد</button></p>
+ </form>`;
+ const signupPanel=`<form class="form" id="signup-form"><label>الاسم بالكامل<input name="name" required minlength="3" maxlength="100" placeholder="Ahmed Hassan" dir="ltr"></label><label>البريد الإلكتروني<input name="email" type="email" required maxlength="150" placeholder="you@example.test" dir="ltr"></label><label>الشعبة<select name="department">${['cs','mgmt','eng'].map(d=>`<option value="${d}">${esc(deptName(d))}</option>`).join('')}</select></label><p class="muted">هيتولد لك رقم جامعي واسم مستخدم، والباسورد الأولي هو رقمك الجامعي. الحساب يفضل موقوف لحد ما الإدارة تأكد دفع المصاريف.</p><p class="error" id="signup-error" role="alert"></p><div id="signup-done"></div><button class="btn" type="submit">إنشاء الحساب +</button><p class="alt">عندك حساب؟ <button type="button" class="link" data-auth="login">تسجيل الدخول</button></p></form>`;
+ app.innerHTML=`<main class="login"><section class="login-story"><img src="emblem.png" alt="شعار معهد القاهرة العالي"><span class="eyebrow" style="color:#d6bd88">CAIRO HIGHER INSTITUTE</span><h1>رحلتك الدراسية،<br>في مكان واحد.</h1><p>بوابة طلاب المعهد: سجّل مقررات شعبتك، تابع الشيتات، افتح مراجعك وشوف نتائجك.</p><p style="font-size:12px">معهد القاهرة العالي للهندسة وعلوم الحاسب والإدارة<br>التجمع الأول، القاهرة الجديدة</p></section><section class="login-form"><div class="login-brand"><img src="logo.png" alt="معهد القاهرة العالي"><span>CHI · بوابة الطالب</span></div><span class="eyebrow">STUDENT PORTAL / بوابة الطالب</span><h2>${signup?'حساب جديد':'تسجيل الدخول'}</h2><p class="muted login-hint">${signup?'املأ البيانات وهنطلعلك اسم المستخدم.':'اكتب اسم المستخدم والباسورد بتوعك. الطالب باسمه، والإدارة بحسابها.'}</p>${signup?signupPanel:loginPanel}${demo?`<div class="callout demo-creds">عرض تجريبي على هذا المتصفح فقط، والبيانات وهمية.<br>الأدمن: <b dir="ltr">admin / admin123</b> — طالب: <b dir="ltr">A.2024030001 / 2024030001</b></div>`:''}<p class="mode-note">مشروع Software Engineering. اسم المعهد وشعاره مستخدمان للعرض الدراسي، ولا يعني ذلك اعتماد المنصة من المعهد.</p></section></main>`;
 }
 const navStudent=[['overview','◈','الرئيسية'],['courses','▦','تسجيل المواد'],['sheets','▣','الشيتات'],['books','▤','مكتبة الكتب'],['grades','▥','الدرجات']];
 const navAdmin=[['overview','◈','لوحة المتابعة'],['students','♙','إدارة الطلاب'],['fees-admin','₪','طلبات ومصاريف'],['sheets-admin','▣','الشيتات'],['grade-admin','▥','إدارة الدرجات'],['books','▤','مكتبة الكتب']];
@@ -114,11 +120,10 @@ app.addEventListener('click',async e=>{
  if(b.dataset.page){page=b.dataset.page;paint();return;}
  if(b.dataset.book){bookFilter=b.dataset.book;paint();return;}
  const a=b.dataset.action;if(!a)return;
- if(a==='fill-admin'||a==='fill-student'){const f=document.querySelector('#login-form');if(!f)return;f.identity.value=a==='fill-admin'?'admin':'A.2024030001';f.password.value=a==='fill-admin'?'admin123':'2024030001';return;}
  if(a==='refresh'){try{state=await api('state');paint();toast('تم تحديث الحالة');}catch(err){toast(err.message);}return;}
  b.disabled=true;
  try{
-  if(a==='logout'){state=await api('logout');page='overview';authTab='login';paint();}
+  if(a==='logout'){state=await api('logout');page='overview';authTab='login';filter='';paint();}
   else if(a==='activate'){state=await api('activate_account',{});page='overview';paint();toast('تم تفعيل حسابك');}
   else if(a==='register'||a==='drop'){state=await api(a,{course_id:Number(b.dataset.id)});paint();toast(a==='register'?'تم تسجيل المقرر':'تم حذف التسجيل');}
   else if(a==='confirm-fees'){state=await api('confirm_fees',{student_id:Number(b.dataset.student)});paint();toast('تم تأكيد دفع المصاريف');}
@@ -131,11 +136,11 @@ app.addEventListener('click',async e=>{
 app.addEventListener('submit',async e=>{
  e.preventDefault();const f=e.target,b=f.querySelector('button[type=submit]'),values=Object.fromEntries(new FormData(f));b.disabled=true;
  try{
-  if(f.id==='login-form'){state=await api('login',values);page='overview';paint();return;}
+  if(f.id==='login-form'){state=await api('login',values);page='overview';filter='';paint();return;}
   if(f.id==='signup-form'){
    const res=await api('signup',values);
    document.querySelector('#signup-done').innerHTML=`<div class="callout">تم إنشاء الحساب.<br>رقمك الجامعي: <b dir="ltr">${esc(res.student_number)}</b><br>اسم المستخدم: <b dir="ltr">${esc(res.username)}</b><br>كلمة المرور: <b dir="ltr">${esc(res.password)}</b><br>الحساب بانتظار تأكيد المصاريف من الإدارة.</div>`;
-   authTab='login';const id=document.querySelector('#login-form');if(id){id.identity.value=res.username;id.password.value=res.password;}
+   authTab='login';login();const id=document.querySelector('#login-form');if(id){id.identity.value=res.username;id.password.value=res.password;}
    b.disabled=false;return;
   }
   if(f.id==='student-form'){state=await api('add_student',values);paint();toast('تمت إضافة الطالب');return;}
