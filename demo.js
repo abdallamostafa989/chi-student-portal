@@ -1,6 +1,6 @@
 'use strict';
 const Demo = (() => {
- const key='chi_portal_demo_v3';
+ const key='chi_portal_demo_v4';
  const courses=[
   {id:1,code:'NET301',name:'Network',arabic:'شبكات الحاسب',hours:3,icon:'NET',book:'network',department:'cs'},
   {id:2,code:'DB301',name:'Database',arabic:'قواعد البيانات',hours:3,icon:'DB',book:'database',department:'cs'},
@@ -52,7 +52,9 @@ const Demo = (() => {
   };
  }
  let db;try{db=JSON.parse(localStorage.getItem(key))||initial();}catch{db=initial();}
- const save=()=>localStorage.setItem(key,JSON.stringify(db));
+ db.session=null; // every page load starts logged out
+ const save=()=>localStorage.setItem(key,JSON.stringify({...db,session:null}));
+ try{save();}catch{} // strip any session left by an older build
  const deptCourses=d=>courses.filter(c=>c.department===d);
  const publicUser=u=>{const {password,...rest}=u;return rest;};
  function data(){
