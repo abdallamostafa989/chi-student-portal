@@ -1,73 +1,80 @@
-# CHI Student Portal — Software Engineering project
+# CHI Student Portal
 
-An unofficial student portal built as a university project for the Cairo Higher Institute for Engineering, Computer Science and Management. Three departments, course registration, sheets with submissions, study references and grades, plus an admin side.
+Student portal for the Cairo Higher Institute for Engineering, Computer Science and Management (Tagamoa). Course registration with prerequisites, curriculum map, grades, sheets with submissions, a library, and an admin side. Arabic, right to left.
 
-All people, marks and course codes in this project are examples. It is not connected to the institute's real systems.
+## Which version is the real system
 
-## Departments and subjects
+**The PHP + MySQL package in this repository is the real system.** It is what you install on a server.
 
-| Department | Subjects |
-| --- | --- |
-| Computer Science (حاسبات) | NET301 Network, DB301 Database, LOG301 Logic, SE301 Software, WEB301 Web |
-| Management (إدارة) | MGT301 Management, ACC301 Accounting, MKT301 Marketing, STA301 Statistics, LAW301 Business Law |
-| Engineering (هندسة) | MTH201 Mathematics, ELE201 Circuits, MEC201 Mechanics, EDG201 Drawing, THM201 Thermodynamics |
+The GitHub Pages link is only an **interface preview**. It runs in the browser with sample data kept in that browser, with no server and no database. Use it to look at the screens, not to run the institute.
 
-A student only sees the subjects, sheets and grades of their own department.
+All people, marks and passwords in the package are sample data created by the installer. Replace them before real use.
 
-## Demo accounts
+## What it does
 
-| Who | Username | Password |
+- Three programmes: Computer Science (4 years), Business Administration (4 years), Engineering (5 years, graduation project in the final year).
+- A student's year is worked out from the first four digits of the student number against the academic year (set in `config.php`). Intake 2026 is year 1, 2025 is year 2, and so on.
+- Prerequisites. A course cannot be registered until its prerequisite is passed (50 of 100 on a published grade). The page names the course that is missing.
+- Curriculum map page per student.
+- Admin: add and delete students, confirm fees, reset passwords, manage courses (deactivate, reactivate, delete), assign or remove a course for one student, enter and publish grades, create sheets and read submissions.
+- A course that other courses depend on cannot be deactivated or deleted. A course with recorded grades cannot be deleted (deactivate it instead). A registration that has a grade cannot be removed.
+
+## Install (XAMPP, Windows or macOS)
+
+1. Install XAMPP with PHP 8.1 or newer and MariaDB/MySQL. Start Apache and MySQL.
+2. Copy this folder to `htdocs/chi-portal`.
+3. Open `http://localhost/chi-portal/setup.php`, choose an admin password (8 characters or more) and press the install button. It creates the database, the 65 courses and their prerequisites, the admin account and 130 sample students with grades.
+4. Delete `setup.php` from the folder.
+5. Open `http://localhost/chi-portal/`. Sign in as `admin` with the password you chose.
+
+If your MySQL root has a password, set it before step 3 (see Configuration).
+
+## Install (Linux, LAMP)
+
+```
+sudo apt install apache2 php php-mysql mariadb-server
+sudo mysql -e "CREATE USER 'chi'@'localhost' IDENTIFIED BY 'choose-a-password'; GRANT ALL ON chi_portal.* TO 'chi'@'localhost'; GRANT CREATE ON *.* TO 'chi'@'localhost';"
+sudo cp -r chi-portal /var/www/html/
+export CHI_DB_USER=chi CHI_DB_PASS=choose-a-password   # or edit config.php
+```
+
+Apache needs those variables in its own environment (`SetEnv` in the site config) or put the values in `config.php`. Then open `/chi-portal/setup.php` from the same machine, install, and delete `setup.php`. `setup.php` only answers on localhost unless `CHI_ALLOW_SETUP=1` is set, which you should do only for the few minutes of a remote install.
+
+## Configuration
+
+`config.php` reads environment variables, with XAMPP defaults:
+
+| Variable | Default | Meaning |
 | --- | --- | --- |
-| Administrator | `admin` | `admin123` |
-| Student | first letter of the name + `.` + student number, e.g. `A.2024030001` | the student number itself |
+| `CHI_DB_HOST` | 127.0.0.1 | database host |
+| `CHI_DB_PORT` | 3306 | database port |
+| `CHI_DB_NAME` | chi_portal | database name |
+| `CHI_DB_USER` | root | database user |
+| `CHI_DB_PASS` | empty | database password |
+| `CHI_ACADEMIC_YEAR` | 2026 | academic year used to work out each student's year |
+| `CHI_ALLOW_SETUP` | 0 | set to 1 to allow setup.php from another machine |
 
-Seeded students, one row per department, IDs 2024030001 to 2024030010:
+## Sample accounts
 
-| ID | Username | Name | Department | Fees |
-| --- | --- | --- | --- | --- |
-| 2024030001 | A.2024030001 | Ahmed Hassan | Computer Science | active |
-| 2024030002 | M.2024030002 | Mona Adel | Computer Science | active |
-| 2024030003 | K.2024030003 | Karim Fouad | Computer Science | active |
-| 2024030004 | S.2024030004 | Salma Nabil | Computer Science | active |
-| 2024030005 | Y.2024030005 | Youssef Hany | Management | active |
-| 2024030006 | N.2024030006 | Nour El Sayed | Management | active |
-| 2024030007 | O.2024030007 | Omar Tarek | Management | active |
-| 2024030008 | H.2024030008 | Hana Mostafa | Engineering | active |
-| 2024030009 | Z.2024030009 | Ziad Ashraf | Engineering | active |
-| 2024030010 | A.2024030010 | Aya Sherif | Engineering | waiting for the fees confirmation |
+After install, students are created from `seed.json`. The username is the first letter of the name, a dot, then the student number (for example `R.2026030001`). The password is the student number. Admin username is `admin`. The full list is in `roster.csv` and `roster.pdf` (regenerate with `tools/`).
 
-## Accounts and fees
+## Security
 
-A visitor can create an account from the login page. The system issues the next student number, builds the username the same way, and sets the password to the new number. The account starts as `unpaid`: it appears in the admin's **طلبات ومصاريف** list, and the student is held on a fees screen until the admin confirms payment. After the confirmation the student presses **دفع المصاريف** once, the account becomes `active`, and normal access starts. The admin can also change any student's password.
+Passwords are stored with `password_hash`. Every query uses PDO prepared statements. Sessions use HttpOnly and SameSite cookies, the session id is renewed at sign-in, and every write needs a CSRF token. Admin actions are checked on the server by role. Uploads are checked for type and size. Sign-in attempts are limited per address.
 
-## Sheets
+## Tests
 
-The admin creates a sheet with a title, subject, due date, description, and either an attached file (PHP version) or a link. Students of that department see it and submit a link, a note, or a file before the due date, and can update the submission until then. The admin sees, per sheet, how many students submitted and each student's submission.
+`tools/e2e_test.py` runs against a freshly installed server: admin sign-in, student sign-in, registration blocked without a prerequisite, a failing grade that keeps it blocked, a passing grade that opens it, sheet submission, CSRF and role checks, and the course controls.
 
-## What is in the project
+```
+php -S 127.0.0.1:8088 -t .
+python3 tools/e2e_test.py http://127.0.0.1:8088 <admin-password>
+```
 
-| File | What it is |
-| --- | --- |
-| `index.html` | The page shell. Loads the stylesheet and the two scripts. |
-| `style.css` | All styling, written mobile-first (phone widths first, desktop after). |
-| `app.js` | The interface: screens, forms, calls to the server, and the fallback demo mode. |
-| `demo.js` | Browser-only demo storage, used when there is no PHP server behind the page. |
-| `api.php` | JSON endpoints: login, signup, fees, registration, sheets, grades, admin actions. |
-| `upload.php` | File upload for sheet attachments and student submissions. |
-| `config.php` | Database connection settings. |
-| `database.sql` | Schema, constraints, the fifteen subjects and the demo sheets. |
-| `setup.php` | Creates the fictional accounts and their password hashes. |
-| `books/*.pdf` | The five Computer Science study notes behind the library. |
+## Moving to the institute's own server
 
-## Running it
+Copy the folder, set the five database variables and the academic year, run `setup.php` once, delete it, serve over HTTPS, and replace the sample students by adding real ones from the admin page. Keep regular database backups.
 
-**Online demo.** The published copy runs `demo.js` in the browser, so everything works without a server and the data stays in that browser. A notice at the top of every page says which mode is running.
+## Files
 
-**Local, with the real database.** Drop the folder in `htdocs`, create a database in phpMyAdmin, import `database.sql`, copy `config.php` settings for your machine, open `setup.php` once, then open `index.html`. PHP 8.1 or newer and MySQL/MariaDB are enough. Delete `setup.php` before putting it on a public server, and give the `uploads` folder write permission.
-
-## Known limits
-
-- The library holds five short notes written for the project, and they cover the Computer Science subjects only.
-- One administrator role; no lecturer accounts.
-- No email verification or password reset; both need a mail server.
-- File upload works in the PHP version only; the browser demo takes a link and a note.
+`api.php` the API · `upload.php` file uploads · `setup.php` installer · `config.php` settings · `database.sql` schema and courses · `seed.json` sample students · `index.html`, `app.js`, `style.css` the interface · `demo.js` preview-only data layer · `docs/database.html` database notes · `tools/` generators and tests.
