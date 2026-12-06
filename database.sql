@@ -9,10 +9,12 @@ CREATE TABLE IF NOT EXISTS users (
  email VARCHAR(150) NOT NULL UNIQUE,
  password_hash VARCHAR(255) NOT NULL,
  role ENUM('student','admin') NOT NULL DEFAULT 'student',
+ admin_role ENUM('doctor','ta') NULL,
  department ENUM('cs','mgmt','eng') NULL,
+ active BOOLEAN NOT NULL DEFAULT TRUE,
  fees ENUM('unpaid','paid','active') NOT NULL DEFAULT 'active',
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS courses (
  id INT UNSIGNED PRIMARY KEY,
  code VARCHAR(12) NOT NULL UNIQUE,
@@ -23,15 +25,24 @@ CREATE TABLE IF NOT EXISTS courses (
  book VARCHAR(30) NOT NULL,
  department ENUM('cs','mgmt','eng') NOT NULL,
  year TINYINT UNSIGNED NOT NULL,
- active BOOLEAN NOT NULL DEFAULT TRUE
-) ENGINE=InnoDB;
+ active BOOLEAN NOT NULL DEFAULT TRUE,
+ book_file VARCHAR(200) NULL,
+ book_name VARCHAR(120) NULL,
+ book_uploaded_by INT UNSIGNED NULL,
+ book_uploaded_at TIMESTAMP NULL DEFAULT NULL,
+ doctor_id INT UNSIGNED NULL,
+ ta_id INT UNSIGNED NULL,
+ FOREIGN KEY (book_uploaded_by) REFERENCES users(id) ON DELETE SET NULL,
+ FOREIGN KEY (doctor_id) REFERENCES users(id) ON DELETE SET NULL,
+ FOREIGN KEY (ta_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS prerequisites (
  course_id INT UNSIGNED NOT NULL,
  prereq_id INT UNSIGNED NOT NULL,
  PRIMARY KEY (course_id,prereq_id),
  FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
  FOREIGN KEY (prereq_id) REFERENCES courses(id) ON DELETE RESTRICT
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS registrations (
  student_id INT UNSIGNED NOT NULL,
  course_id INT UNSIGNED NOT NULL,
@@ -39,7 +50,7 @@ CREATE TABLE IF NOT EXISTS registrations (
  PRIMARY KEY (student_id,course_id),
  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
  FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS grades (
  student_id INT UNSIGNED NOT NULL,
  course_id INT UNSIGNED NOT NULL,
@@ -52,7 +63,7 @@ CREATE TABLE IF NOT EXISTS grades (
  FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT,
  CONSTRAINT coursework_range CHECK (coursework BETWEEN 0 AND 30),
  CONSTRAINT final_exam_range CHECK (final_exam BETWEEN 0 AND 70)
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS sheets (
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  course_id INT UNSIGNED NOT NULL,
@@ -61,9 +72,11 @@ CREATE TABLE IF NOT EXISTS sheets (
  link VARCHAR(300) NULL,
  file_path VARCHAR(200) NULL,
  due_date DATE NOT NULL,
+ uploaded_by INT UNSIGNED NULL,
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
- FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+ FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+ FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS submissions (
  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  sheet_id INT UNSIGNED NOT NULL,
@@ -75,12 +88,12 @@ CREATE TABLE IF NOT EXISTS submissions (
  UNIQUE KEY one_per_student (sheet_id,student_id),
  FOREIGN KEY (sheet_id) REFERENCES sheets(id) ON DELETE CASCADE,
  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS login_attempts (
  address_hash CHAR(64) NOT NULL PRIMARY KEY,
  attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
  window_start BIGINT UNSIGNED NOT NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO courses (id,code,name,arabic,hours,icon,book,department,year) VALUES
 (1,'CS101','Programming I','البرمجة ١',3,'PRG','','cs',1),
@@ -203,3 +216,18 @@ INSERT IGNORE INTO prerequisites (course_id,prereq_id) VALUES
 (64,56),
 (65,60);
 -- Accounts, grades and sheets are created by setup.php (it hashes the passwords).
+
+CREATE TABLE IF NOT EXISTS schedules (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ course_id INT UNSIGNED NOT NULL,
+ kind ENUM('lecture','section') NOT NULL,
+ day_of_week TINYINT UNSIGNED NOT NULL,
+ start_time TIME NOT NULL,
+ end_time TIME NOT NULL,
+ place VARCHAR(80) NOT NULL,
+ holder_id INT UNSIGNED NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ KEY by_course (course_id),
+ FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+ FOREIGN KEY (holder_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
