@@ -9,6 +9,7 @@ $cfg=require __DIR__.'/config.php';
 $local=in_array($_SERVER['REMOTE_ADDR']??'',['127.0.0.1','::1'],true);
 if(!$local&&!$cfg['allow_setup']){http_response_code(403);exit('Setup is available on localhost only.');}
 header('Cache-Control: no-store');
+set_time_limit(300);
 session_start();
 if(empty($_SESSION['setup_csrf']))$_SESSION['setup_csrf']=bin2hex(random_bytes(16));
 const PASS_MARK=50;
