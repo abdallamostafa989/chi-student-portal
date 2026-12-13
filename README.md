@@ -17,6 +17,9 @@ All people, marks and passwords in the package are sample data created by the in
 - Prerequisites. A course cannot be registered until its prerequisite is passed (50 of 100 on a published grade). The page names the course that is missing.
 - Course limit. A student can hold at most 5 current courses at a time (courses without a published grade). The server refuses the sixth with a clear message and the register button is disabled in the page. An admin assigning a course is held to the same limit.
 - Curriculum map page per student.
+- Bilingual interface: a button in the top bar switches the whole portal between Arabic and English, including course and department names, day names and digits. People's names and uploaded documents stay as they are.
+- Admissions: a visitor without an account can apply (name, email, phone, department and a nomination letter PDF), then follow the application with the code it returns. A reviewer approves it, which sets a student number and username; the applicant then chooses their own password, and the account is created at that moment. `letter.php` serves a letter only to the reviewer.
+- Weekly schedule can be printed or saved as a PDF from the schedule page, in either language.
 - Admin: add and delete students, confirm fees, reset passwords, manage courses (deactivate, reactivate, delete), assign or remove a course for one student, enter and publish grades, create sheets and read submissions.
 - A course that other courses depend on cannot be deactivated or deleted. A course with recorded grades cannot be deleted (deactivate it instead). A registration that has a grade cannot be removed.
 
@@ -54,6 +57,9 @@ Apache needs those variables in its own environment (`SetEnv` in the site config
 | `CHI_DB_PASS` | empty | database password |
 | `CHI_ACADEMIC_YEAR` | 2026 | academic year used to work out each student's year |
 | `CHI_ALLOW_SETUP` | 0 | set to 1 to allow setup.php from another machine |
+| `CHI_APPLICATIONS` | 0 | set to 1 to open the admission intake: the apply and track links then show for every visitor |
+| `CHI_APPLICATIONS_REVIEWER` | admin.d | the staff account allowed to review applications and read nomination letters |
+| `CHI_APPLICATIONS_DEMO_KEY` | empty | optional key; a link carrying `?demo=KEY` opens the intake for that link alone |
 
 ## Sample accounts
 
@@ -96,7 +102,7 @@ Copy the folder, set the five database variables and the academic year, run `set
 
 ## Files
 
-`api.php` the API · `upload.php` file uploads · `setup.php` installer · `config.php` settings · `database.sql` schema and courses · `seed.json` sample students · `index.html`, `app.js`, `style.css` the interface · `docs/database.html` database notes · `tools/` generators and tests.
+`api.php` the API · `applications.php` the admission applications API · `letter.php` serves a nomination letter to the reviewer only · `upload.php` file uploads · `setup.php` installer · `config.php` settings · `database.sql` schema and courses · `seed.json` sample students · `index.html`, `app.js`, `style.css`, `i18n.js` the interface and its Arabic/English dictionary · `docs/database.html` database notes · `tools/` generators and tests.
 
 ## Doctors, TAs and the weekly timetable
 
