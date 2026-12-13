@@ -16,6 +16,10 @@ function needRole(string $role): void { if (($_SESSION['user']['role']??'')!==$r
 function needAdmin(): void { if (($_SESSION['user']['role']??'')!=='admin') fail('غير مصرح بهذه العملية',403); }
 function isDoctor(): bool { return ($_SESSION['user']['role']??'')==='admin' && ($_SESSION['user']['admin_role']??'')==='doctor'; }
 function needDoctor(): void { needAdmin(); if(!isDoctor())fail('هذه العملية للدكتور فقط',403); }
+// Reviewing admission requests is limited to one named account (config: applications_reviewer),
+// across all departments, because that account is the central reviewer.
+function isApplicationsReviewer(): bool { global $cfg; $u=$_SESSION['user']??null; return is_array($u)&&($u['role']??'')==='admin'&&($u['username']??'')===(string)($cfg['applications_reviewer']??'admin.d'); }
+function needApplicationsReviewer(): void { if(!isApplicationsReviewer())fail('مراجعة طلبات الالتحاق لحساب '.($GLOBALS['cfg']['applications_reviewer']??'admin.d').' فقط',403); }
 function adminDept(): ?string { $d=$_SESSION['user']['department']??null; return ($d===null||$d==='')?null:$d; }
 function myCourseIds(PDO $db): array {
  static $cache=null; if($cache!==null)return $cache;
@@ -44,6 +48,28 @@ function enrol(PDO $db,int $sid,int $cid,bool $admin=false): void { $cur=current
 function limitMessage(): string { return 'ممنوع التسجيل: وصلت للحد الأقصى '.MAX_ACTIVE_COURSES.' مقررات في نفس الوقت. احذف مقرراً قبل تسجيل غيره'; }
 function missingPrereqs(PDO $db,int $cid,array $passed): array { $q=$db->prepare('SELECT c.id,c.code,c.arabic FROM prerequisites p JOIN courses c ON c.id=p.prereq_id WHERE p.course_id=?');$q->execute([$cid]);return array_values(array_filter($q->fetchAll(),fn($r)=>!in_array((int)$r['id'],$passed,true))); }
 function missingMessage(array $missing): string { return 'ممنوع التسجيل: لازم تنجح في '.implode(' و ',array_map(fn($m)=>$m['arabic'].' ('.$m['code'].')',$missing)).' الأول'; }
+// GPA: the 4.00 scale, weighted by each course's credit hours, over published grades only.
+// A student with no published grade has no GPA at all (null), never a zero.
+function gradePoints(float $total): float {
+ if($total>=90)return 4.0; if($total>=85)return 3.7; if($total>=80)return 3.3;
+ if($total>=75)return 3.0; if($total>=70)return 2.7; if($total>=65)return 2.3;
+ if($total>=60)return 2.0; if($total>=55)return 1.5; if($total>=50)return 1.0; return 0.0;
+}
+function gpaMap(PDO $db,array $ids): array {
+ $ids=array_values(array_unique(array_filter(array_map('intval',$ids),fn($v)=>$v>0)));
+ if(!$ids)return [];
+ $rows=$db->query("SELECT g.student_id,g.coursework,g.final_exam,c.hours FROM grades g JOIN courses c ON c.id=g.course_id WHERE g.published=1 AND g.student_id IN (".implode(',',$ids).")")->fetchAll();
+ $weighted=[];$hours=[];
+ foreach($rows as $r){
+  $sid=(int)$r['student_id'];$h=(float)$r['hours'];if($h<=0)continue;
+  $total=(float)$r['coursework']+(float)$r['final_exam'];
+  $weighted[$sid]=($weighted[$sid]??0)+gradePoints($total)*$h;
+  $hours[$sid]=($hours[$sid]??0)+$h;
+ }
+ $out=[];
+ foreach($weighted as $sid=>$w){$out[$sid]=$hours[$sid]>0?round($w/$hours[$sid],2):null;}
+ return $out;
+}
 function userRow(PDO $db,int $id): array { $q=$db->prepare('SELECT id,username,student_number,name,email,role,admin_role,department,fees,active FROM users WHERE id=?');$q->execute([$id]);$r=$q->fetch();if(!$r)fail('الحساب غير موجود',404);$r['id']=(int)$r['id'];return $r; }
 try {
  $cfg=require __DIR__.'/config.php';
@@ -73,20 +99,9 @@ try {
   unset($u['password_hash']);$u['id']=(int)$u['id'];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));$_SESSION['user']=$u;
   $db->prepare('DELETE FROM login_attempts WHERE address_hash=?')->execute([$ip]);
  } elseif ($action==='signup') {
-  $name=trim((string)($body['name']??''));$email=strtolower(trim((string)($body['email']??'')));$dept=department($body['department']??'');
-  if(mb_strlen($name)<3||mb_strlen($name)>100)fail('اكتب الاسم بالكامل');
-  if(!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>150)fail('البريد الإلكتروني غير صحيح');
-  $db->beginTransaction();
-  $prefix=(string)(int)$cfg['academic_year'];$q=$db->prepare("SELECT MAX(student_number) FROM users WHERE role='student' AND student_number LIKE ?");$q->execute([$prefix.'%']);$last=(string)$q->fetchColumn();
-  $next=$last!==''?(string)((int)$last+1):$prefix.'030001';
-  if(strlen($next)!==10)fail('تعذّر إصدار رقم جامعي',409);
-  $username=makeUsername($name,$next);
-  try {
-   $db->prepare("INSERT INTO users(username,student_number,name,email,password_hash,role,department,fees) VALUES (?,?,?,?,?,'student',?,'unpaid')")
-      ->execute([$username,$next,$name,$email,password_hash($next,PASSWORD_DEFAULT),$dept]);
-  } catch(PDOException $e) { $db->rollBack(); fail('البريد مستخدم بالفعل',409); }
-  $db->commit();
-  out(['student_number'=>$next,'username'=>$username,'password'=>$next,'department'=>$dept],201);
+  // Public self-signup is closed. A student account is only created from an approved application,
+  // after the university issues the number and the applicant sets their own password.
+  fail('إنشاء الحساب الذاتي متوقف. التقديم من خلال طلب التحاق معتمد فقط',403);
  } elseif ($action==='logout') { $_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32)); }
  elseif ($action!=='state') {
   if (empty($_SESSION['user'])) fail('سجّل الدخول أولاً',401);
@@ -138,10 +153,10 @@ try {
    $db->prepare("INSERT INTO users(username,student_number,name,email,password_hash,role,department,fees) VALUES (?,?,?,?,?,'student',?,'active')")
       ->execute([makeUsername($name,$number),$number,$name,$email,password_hash($password,PASSWORD_DEFAULT),$dept]);
   } elseif ($action==='confirm_fees') {
-   needDoctor();$student=integer($body['student_id']??null);
+   // Fee confirmation belongs to the named reviewer account only; no other admin may touch it.
+   needApplicationsReviewer();$student=integer($body['student_id']??null);
    $q=$db->prepare("SELECT fees,department FROM users WHERE id=? AND role='student'");$q->execute([$student]);$srow=$q->fetch();
    if(!$srow)fail('الطالب غير موجود',404);
-   if(!inMyDept($srow))fail('هذا الطالب ليس من شعبتك',403);
    $db->prepare("UPDATE users SET fees='paid' WHERE id=? AND role='student'")->execute([$student]);
   } elseif ($action==='set_password') {
    needRole('admin');$student=integer($body['student_id']??null);$password=(string)($body['password']??'');
@@ -298,7 +313,7 @@ try {
    if(!preg_match('/^admin\.[a-z0-9]{1,12}$/D',$username))fail('اسم المستخدم يبدأ بـ admin. ثم حروف إنجليزية أو أرقام');
    if(mb_strlen($name)<3||mb_strlen($name)>100)fail('اسم المسؤول من ٣ إلى ١٠٠ حرف');
    if(!in_array($ar,['doctor','ta'],true))fail('اختر نوع الحساب');
-   if(strlen($password)<8||strlen($password)>256)fail('كلمة المرور ٨ أحرف على الأقل');
+   if(strlen($password)<6||strlen($password)>256)fail('كلمة المرور ٦ أحرف على الأقل');
    $db->prepare("INSERT INTO users(username,student_number,name,email,password_hash,role,admin_role,department,fees) VALUES (?,NULL,?,?,?,'admin',?,?,'active')")->execute([$username,$name,$username.'@chi.local',password_hash($password,PASSWORD_DEFAULT),$ar,$dept]);
   } elseif ($action==='update_admin') {
    needDoctor();$uid=integer($body['user_id']??null);$name=trim((string)($body['name']??''));$ar=(string)($body['admin_role']??'');$active=($body['active']??true)===true;
@@ -310,15 +325,51 @@ try {
    $db->prepare('UPDATE users SET name=?,admin_role=?,department=?,active=? WHERE id=?')->execute([$name,$ar,$dept,$active?1:0,$uid]);
   } elseif ($action==='set_admin_password') {
    needDoctor();$uid=integer($body['user_id']??null);$password=(string)($body['password']??'');
-   if(strlen($password)<8||strlen($password)>256)fail('كلمة المرور ٨ أحرف على الأقل');
+   if(strlen($password)<6||strlen($password)>256)fail('كلمة المرور ٦ أحرف على الأقل');
    $q=$db->prepare("SELECT id FROM users WHERE id=? AND role='admin'");$q->execute([$uid]);if(!$q->fetch())fail('الحساب غير موجود',404);
    $db->prepare('UPDATE users SET password_hash=? WHERE id=?')->execute([password_hash($password,PASSWORD_DEFAULT),$uid]);
+  } elseif ($action==='application_decide') {
+   needApplicationsReviewer();$aid=integer($body['id']??null);$decision=(string)($body['decision']??'');
+   if(!in_array($decision,['approve','reject'],true))fail('قرار غير صحيح');
+   $db->beginTransaction();
+   $q=$db->prepare('SELECT id,name,department,status FROM applications WHERE id=? FOR UPDATE');$q->execute([$aid]);$app=$q->fetch();
+   if(!$app){$db->rollBack();fail('الطلب غير موجود',404);}
+   if($app['status']!=='pending'){$db->rollBack();fail('تم البت في هذا الطلب بالفعل',409);}
+   if($decision==='reject'){
+    $db->prepare("UPDATE applications SET status='rejected',decided_by=?,decided_at=NOW() WHERE id=?")->execute([$sid,$aid]);
+   } else {
+    // Student number = current academic year + "9" + the department's code + a running number.
+    // The department comes from the applicant's nomination letter, so the new student lands in
+    // that department as a first-year student.
+    // New admissions get their own series: academic year + "9" + the department code + a 3-digit
+    // running number (CS 2026903001, Management 2026904001, Engineering 2026905001). The leading
+    // academic year keeps the first-year calculation working, and the "9" keeps these numbers
+    // clear of the seeded student numbers.
+    $prefix=(string)(int)$cfg['academic_year'];
+    $deptCodes=['cs'=>'03','mgmt'=>'04','eng'=>'05'];
+    $block=$prefix.'9'.($deptCodes[$app['department']]??'03');
+    $q=$db->prepare("SELECT MAX(x) FROM (SELECT MAX(student_number) AS x FROM users WHERE role='student' AND student_number LIKE ? UNION ALL SELECT MAX(student_number) FROM applications WHERE student_number LIKE ?) t");
+    $q->execute([$block.'%',$block.'%']);$last=(string)$q->fetchColumn();
+    $next=$last!==''?(string)((int)$last+1):$block.'001';
+    if(strlen($next)!==10){$db->rollBack();fail('تعذّر إصدار رقم جامعي',409);}
+    $username=makeUsername($app['name'],$next);
+    $db->prepare("UPDATE applications SET status='approved',student_number=?,username=?,decided_by=?,decided_at=NOW() WHERE id=?")->execute([$next,$username,$sid,$aid]);
+   }
+   $db->commit();
   } else fail('عملية غير موجودة',404);
  }
  $user=$_SESSION['user']??null;
- if(!$user)out(['user'=>null,'csrf'=>$_SESSION['csrf']]);
+ if(!$user)out(['user'=>null,'csrf'=>$_SESSION['csrf'],'applications_enabled'=>(bool)($cfg['applications']??false)]);
  $id=(int)$user['id'];
+ $chk=$db->prepare('SELECT 1 FROM users WHERE id=?');$chk->execute([$id]);
+ if(!$chk->fetchColumn()){
+  // The session pointed at an account that no longer exists (for example a deleted test account):
+  // drop it and answer as a signed-out visitor instead of erroring out.
+  $_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));
+  out(['user'=>null,'csrf'=>$_SESSION['csrf'],'applications_enabled'=>(bool)($cfg['applications']??false)]);
+ }
  $user=userRow($db,$id);$_SESSION['user']=$user;
+ if(($user['role']??'')==='student'){$ownGpa=gpaMap($db,[(int)$user['id']]);$user['gpa']=$ownGpa[(int)$user['id']]??null;}
  $admin=$user['role']==='admin';
  $academic=(int)$cfg['academic_year'];
  $myIds=$admin?myCourseIds($db):[];$myList=$myIds?implode(',',$myIds):'0';
@@ -353,8 +404,25 @@ try {
  $doctors=($admin&&!isDoctor())?$db->query("SELECT id,name,department FROM users WHERE role='admin' AND admin_role='doctor' AND active=1 ORDER BY department,id")->fetchAll():[];
  foreach($doctors as &$dr){$dr['id']=(int)$dr['id'];}unset($dr);
  $admins=isDoctor()?$db->query("SELECT id,username,name,admin_role,department,active FROM users WHERE role='admin' ORDER BY admin_role DESC,id")->fetchAll():[];
+ if($students){$gpaAll=gpaMap($db,array_column($students,'id'));foreach($students as &$stRow){$stRow['gpa']=$gpaAll[(int)$stRow['id']]??null;}unset($stRow);}
+ $feesPending=[];
+ if($admin&&isApplicationsReviewer()){
+  foreach($db->query("SELECT id,username,student_number,name,department,fees FROM users WHERE role='student' AND fees<>'active' ORDER BY created_at DESC, id DESC") as $fp){$fp['id']=(int)$fp['id'];$feesPending[]=$fp;}
+ }
+ $stats=[];
+ if($admin){
+  $stats['students']=(int)$db->query("SELECT COUNT(*) FROM users WHERE role='student'")->fetchColumn();
+  $stats['inactive']=(int)$db->query("SELECT COUNT(*) FROM users WHERE role='student' AND fees<>'active'")->fetchColumn();
+  $stats['sheets']=(int)$db->query("SELECT COUNT(*) FROM sheets s JOIN courses c ON c.id=s.course_id WHERE c.active=1")->fetchColumn();
+ }
+ $apps=[];
+ $reviewer=$admin&&isApplicationsReviewer();
+ if($reviewer){
+  $aq=$db->query("SELECT id,name,email,phone,department,letter_name,status,student_number,username,created_at FROM applications ORDER BY (status='pending') DESC,created_at DESC");
+  foreach($aq as $ar){$ar['id']=(int)$ar['id'];$apps[]=$ar;}
+ }
  foreach($admins as &$ad){$ad['id']=(int)$ad['id'];$ad['active']=(bool)$ad['active'];}unset($ad);
- out(['user'=>$user,'csrf'=>$_SESSION['csrf'],'admins'=>$admins,'programmes'=>PROGRAMME,'max_courses'=>MAX_ACTIVE_COURSES,'passed'=>$passedIds,'failed'=>$failedIds,'courses'=>$courses,'students'=>$students,'registrations'=>$regRows,'grades'=>$gs,'sheets'=>$sheets,'submissions'=>$subs,'schedules'=>$sched,'tas'=>$tas,'doctors'=>$doctors,'my_courses'=>array_map('intval',$myIds)]);
+ out(['user'=>$user,'csrf'=>$_SESSION['csrf'],'admins'=>$admins,'programmes'=>PROGRAMME,'max_courses'=>MAX_ACTIVE_COURSES,'passed'=>$passedIds,'failed'=>$failedIds,'courses'=>$courses,'students'=>$students,'registrations'=>$regRows,'grades'=>$gs,'sheets'=>$sheets,'submissions'=>$subs,'schedules'=>$sched,'tas'=>$tas,'doctors'=>$doctors,'stats'=>$stats,'fees_pending'=>$feesPending,'applications'=>$apps,'applications_reviewer'=>$reviewer,'applications_enabled'=>(bool)($cfg['applications']??false),'my_courses'=>array_map('intval',$myIds)]);
 } catch (PDOException $e) {
  if(isset($db)&&$db->inTransaction())$db->rollBack();
  if($e->getCode()==='23000')fail('الرقم أو البريد أو التسجيل موجود بالفعل',409);
