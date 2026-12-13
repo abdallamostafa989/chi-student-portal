@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
  role ENUM('student','admin') NOT NULL DEFAULT 'student',
  admin_role ENUM('doctor','ta') NULL,
  department ENUM('cs','mgmt','eng') NULL,
+ title VARCHAR(20) NULL,
  active BOOLEAN NOT NULL DEFAULT TRUE,
  fees ENUM('unpaid','paid','active') NOT NULL DEFAULT 'active',
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
