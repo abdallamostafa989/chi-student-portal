@@ -89,6 +89,30 @@ CREATE TABLE IF NOT EXISTS submissions (
  FOREIGN KEY (sheet_id) REFERENCES sheets(id) ON DELETE CASCADE,
  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS applications (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ code_hash CHAR(64) NOT NULL UNIQUE,
+ name VARCHAR(100) NOT NULL,
+ email VARCHAR(150) NOT NULL,
+ phone VARCHAR(20) NULL,
+ department ENUM('cs','mgmt','eng') NOT NULL,
+ letter_path VARCHAR(200) NOT NULL,
+ letter_name VARCHAR(120) NULL,
+ status ENUM('pending','approved','rejected','activated') NOT NULL DEFAULT 'pending',
+ student_number VARCHAR(10) NULL,
+ username VARCHAR(30) NULL,
+ decided_by INT UNSIGNED NULL,
+ decided_at TIMESTAMP NULL DEFAULT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ KEY status_idx (status),
+ KEY email_idx (email),
+ FOREIGN KEY (decided_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS apply_attempts (
+ address_hash CHAR(64) NOT NULL PRIMARY KEY,
+ attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+ window_start BIGINT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS login_attempts (
  address_hash CHAR(64) NOT NULL PRIMARY KEY,
  attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
