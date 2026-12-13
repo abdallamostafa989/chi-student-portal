@@ -15,6 +15,16 @@ function fail(string $message,int $status=400): never { out(['error'=>$message],
 function needRole(string $role): void { if (($_SESSION['user']['role']??'')!==$role) fail('غير مصرح بهذه العملية',403); }
 function needAdmin(): void { if (($_SESSION['user']['role']??'')!=='admin') fail('غير مصرح بهذه العملية',403); }
 function isDoctor(): bool { return ($_SESSION['user']['role']??'')==='admin' && ($_SESSION['user']['admin_role']??'')==='doctor'; }
+// Set which courses a doctor holds: every course in $ids points at him, and any course
+// he held before that is not in the list goes back to unassigned. One transaction, so a
+// doctor never loses his courses because half the update failed.
+function assignCourses(PDO $db, int $doctorId, array $ids): void {
+ $ids=array_values(array_unique(array_filter(array_map('intval',$ids),fn($v)=>$v>0)));
+ $db->beginTransaction();
+ $db->prepare('UPDATE courses SET doctor_id=NULL WHERE doctor_id=?')->execute([$doctorId]);
+ if($ids){$in=implode(',',array_fill(0,count($ids),'?'));$db->prepare("UPDATE courses SET doctor_id=? WHERE id IN ($in)")->execute(array_merge([$doctorId],$ids));}
+ $db->commit();
+}
 function needDoctor(): void { needAdmin(); if(!isDoctor())fail('هذه العملية للدكتور فقط',403); }
 // Reviewing admission requests is limited to one named account (config: applications_reviewer),
 // across all departments, because that account is the central reviewer.
@@ -310,11 +320,16 @@ try {
    needDoctor();
    $username=strtolower(trim((string)($body['username']??'')));$name=trim((string)($body['name']??''));$ar=(string)($body['admin_role']??'');$password=(string)($body['password']??'');
    $dept=trim((string)($body['department']??''))===''?null:department($body['department']);
+   $title=trim((string)($body['title']??''));
    if(!preg_match('/^admin\.[a-z0-9]{1,12}$/D',$username))fail('اسم المستخدم يبدأ بـ admin. ثم حروف إنجليزية أو أرقام');
    if(mb_strlen($name)<3||mb_strlen($name)>100)fail('اسم المسؤول من ٣ إلى ١٠٠ حرف');
    if(!in_array($ar,['doctor','ta'],true))fail('اختر نوع الحساب');
    if(strlen($password)<6||strlen($password)>256)fail('كلمة المرور ٦ أحرف على الأقل');
-   $db->prepare("INSERT INTO users(username,student_number,name,email,password_hash,role,admin_role,department,fees) VALUES (?,NULL,?,?,?,'admin',?,?,'active')")->execute([$username,$name,$username.'@chi.local',password_hash($password,PASSWORD_DEFAULT),$ar,$dept]);
+   if(mb_strlen($title)>20)fail('اللقب أطول من اللازم');
+   $db->prepare("INSERT INTO users(username,student_number,name,email,password_hash,role,admin_role,department,title,fees) VALUES (?,NULL,?,?,?,'admin',?,?,?,'active')")->execute([$username,$name,$username.'@chi.local',password_hash($password,PASSWORD_DEFAULT),$ar,$dept,$title]);
+   // A new doctor starts with the courses the administration picked for him.
+   $newId=(int)$db->lastInsertId();
+   if($ar==='doctor'&&isset($body['course_ids'])&&is_array($body['course_ids'])){assignCourses($db,$newId,$body['course_ids']);}
   } elseif ($action==='update_admin') {
    needDoctor();$uid=integer($body['user_id']??null);$name=trim((string)($body['name']??''));$ar=(string)($body['admin_role']??'');$active=($body['active']??true)===true;
    $dept=trim((string)($body['department']??''))===''?null:department($body['department']);
@@ -322,7 +337,14 @@ try {
    if(!in_array($ar,['doctor','ta'],true))fail('اختر نوع الحساب');
    $q=$db->prepare("SELECT id FROM users WHERE id=? AND role='admin'");$q->execute([$uid]);if(!$q->fetch())fail('الحساب غير موجود',404);
    if($uid===$sid&&(!$active||$ar!=='doctor'))fail('لا يمكنك إيقاف حسابك أو تغيير نوعه',409);
-   $db->prepare('UPDATE users SET name=?,admin_role=?,department=?,active=? WHERE id=?')->execute([$name,$ar,$dept,$active?1:0,$uid]);
+   $title=trim((string)($body['title']??''));if(mb_strlen($title)>20)fail('اللقب أطول من اللازم');
+   $db->prepare('UPDATE users SET name=?,title=?,admin_role=?,department=?,active=? WHERE id=?')->execute([$name,$title,$ar,$dept,$active?1:0,$uid]);
+  } elseif ($action==='set_doctor_courses') {
+   needDoctor();$uid=integer($body['user_id']??null);
+   $q=$db->prepare("SELECT id,admin_role FROM users WHERE id=? AND role='admin'");$q->execute([$uid]);$row=$q->fetch();
+   if(!$row)fail('الحساب غير موجود',404);
+   if($row['admin_role']!=='doctor')fail('المواد بتتحفظ للدكتور بس',409);
+   assignCourses($db,$uid,is_array($body['course_ids']??null)?$body['course_ids']:[]);
   } elseif ($action==='set_admin_password') {
    needDoctor();$uid=integer($body['user_id']??null);$password=(string)($body['password']??'');
    if(strlen($password)<6||strlen($password)>256)fail('كلمة المرور ٦ أحرف على الأقل');
@@ -401,9 +423,13 @@ try {
  else{$sq=$db->prepare('SELECT sc.*,c.arabic AS course_arabic,c.code AS course_code FROM schedules sc JOIN courses c ON c.id=sc.course_id WHERE sc.course_id IN (SELECT course_id FROM registrations WHERE student_id=?) ORDER BY sc.day_of_week,sc.start_time,sc.id');$sq->execute([$id]);$sched=$sq->fetchAll();}
  foreach($sched as &$sc2){$sc2['id']=(int)$sc2['id'];$sc2['course_id']=(int)$sc2['course_id'];$sc2['day_of_week']=(int)$sc2['day_of_week'];$sc2['holder_id']=(int)$sc2['holder_id'];$sc2['holder_name']=$adminNames[$sc2['holder_id']]??null;$sc2['start_time']=substr((string)$sc2['start_time'],0,5);$sc2['end_time']=substr((string)$sc2['end_time'],0,5);}unset($sc2);
  $tas=($admin&&isDoctor())?myTas($db):[];
- $doctors=($admin&&!isDoctor())?$db->query("SELECT id,name,department FROM users WHERE role='admin' AND admin_role='doctor' AND active=1 ORDER BY department,id")->fetchAll():[];
+ $doctors=($admin&&!isDoctor())?$db->query("SELECT id,name,department,title FROM users WHERE role='admin' AND admin_role='doctor' AND active=1 ORDER BY department,id")->fetchAll():[];
  foreach($doctors as &$dr){$dr['id']=(int)$dr['id'];}unset($dr);
- $admins=isDoctor()?$db->query("SELECT id,username,name,admin_role,department,active FROM users WHERE role='admin' ORDER BY admin_role DESC,id")->fetchAll():[];
+ $admins=isDoctor()?$db->query("SELECT id,username,name,admin_role,department,title,active FROM users WHERE role='admin' ORDER BY admin_role DESC,id")->fetchAll():[];
+ // Every active course, for the staff screen: a doctor only sees his own courses in $courses,
+ // so the screen needs the full list to assign courses to a doctor.
+ $allCourses=($admin&&isDoctor())?$db->query("SELECT c.id,c.code,c.arabic,c.department,c.doctor_id,c.active,u.name AS doctor_name FROM courses c LEFT JOIN users u ON u.id=c.doctor_id WHERE c.active=1 ORDER BY c.department,c.year,c.code")->fetchAll():[];
+ foreach($allCourses as &$ac){$ac['id']=(int)$ac['id'];$ac['doctor_id']=$ac['doctor_id']===null?null:(int)$ac['doctor_id'];$ac['active']=(bool)$ac['active'];}unset($ac);
  if($students){$gpaAll=gpaMap($db,array_column($students,'id'));foreach($students as &$stRow){$stRow['gpa']=$gpaAll[(int)$stRow['id']]??null;}unset($stRow);}
  $feesPending=[];
  if($admin&&isApplicationsReviewer()){
@@ -422,7 +448,7 @@ try {
   foreach($aq as $ar){$ar['id']=(int)$ar['id'];$apps[]=$ar;}
  }
  foreach($admins as &$ad){$ad['id']=(int)$ad['id'];$ad['active']=(bool)$ad['active'];}unset($ad);
- out(['user'=>$user,'csrf'=>$_SESSION['csrf'],'admins'=>$admins,'programmes'=>PROGRAMME,'max_courses'=>MAX_ACTIVE_COURSES,'passed'=>$passedIds,'failed'=>$failedIds,'courses'=>$courses,'students'=>$students,'registrations'=>$regRows,'grades'=>$gs,'sheets'=>$sheets,'submissions'=>$subs,'schedules'=>$sched,'tas'=>$tas,'doctors'=>$doctors,'stats'=>$stats,'fees_pending'=>$feesPending,'applications'=>$apps,'applications_reviewer'=>$reviewer,'applications_enabled'=>(bool)($cfg['applications']??false),'my_courses'=>array_map('intval',$myIds)]);
+ out(['user'=>$user,'csrf'=>$_SESSION['csrf'],'admins'=>$admins,'programmes'=>PROGRAMME,'max_courses'=>MAX_ACTIVE_COURSES,'passed'=>$passedIds,'failed'=>$failedIds,'courses'=>$courses,'students'=>$students,'registrations'=>$regRows,'grades'=>$gs,'sheets'=>$sheets,'submissions'=>$subs,'schedules'=>$sched,'tas'=>$tas,'doctors'=>$doctors,'stats'=>$stats,'fees_pending'=>$feesPending,'applications'=>$apps,'applications_reviewer'=>$reviewer,'applications_enabled'=>(bool)($cfg['applications']??false),'all_courses'=>$allCourses,'my_courses'=>array_map('intval',$myIds)]);
 } catch (PDOException $e) {
  if(isset($db)&&$db->inTransaction())$db->rollBack();
  if($e->getCode()==='23000')fail('الرقم أو البريد أو التسجيل موجود بالفعل',409);
