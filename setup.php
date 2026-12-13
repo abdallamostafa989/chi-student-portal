@@ -67,7 +67,7 @@ try {
  $ins->execute(['admin.m',null,'م. سارة منصور','admin.m@chi.local',password_hash($taPass,PASSWORD_DEFAULT),'admin','ta','cs','active']);
  $taIds=['cs'=>(int)$db->lastInsertId(),'mgmt'=>0,'eng'=>0];
  $staffPass=trim((string)($_POST['staff_password']??''));if(strlen($staffPass)<8)$staffPass=$adminPass;
- $moreDoctors=[['admin.farouk','د. فاروق عبد الحميد','cs'],['admin.hala','د. هالة مصطفى','cs'],['admin.mona','د. منى الشاذلي','mgmt'],['admin.tarek','د. طارق الجندي','mgmt'],['admin.sami','د. سامي عبد العال','mgmt'],['admin.khaled','د. خالد فؤاد','eng'],['admin.iman','د. إيمان صلاح','eng'],['admin.magdy','د. مجدي رشاد','eng']];
+ $moreDoctors=[['admin.farouk','د. فاروق إبراهيم','cs'],['admin.hala','د. هالة مصطفى','cs'],['admin.mona','د. منى الشاذلي','mgmt'],['admin.tarek','د. طارق الجندي','mgmt'],['admin.sami','د. سامي عبد العال','mgmt'],['admin.khaled','د. خالد فؤاد','eng'],['admin.iman','د. إيمان صلاح','eng'],['admin.magdy','د. مجدي رشاد','eng']];
  foreach($moreDoctors as $d){$ins->execute([$d[0],null,$d[1],$d[0].'@chi.local',password_hash($staffPass,PASSWORD_DEFAULT),'admin','doctor',$d[2],'active']);$docIds[$d[2]][]=$db->lastInsertId();}
  $moreTas=[['admin.nora','م. نورا عادل','mgmt'],['admin.omar','م. عمر حسنين','eng']];
  foreach($moreTas as $t){$ins->execute([$t[0],null,$t[1],$t[0].'@chi.local',password_hash($staffPass,PASSWORD_DEFAULT),'admin','ta',$t[2],'active']);$taIds[$t[2]]=$db->lastInsertId();}
